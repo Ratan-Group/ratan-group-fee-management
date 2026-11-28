@@ -4699,3 +4699,29 @@ async function exportClassCollection() {
 
   <div id="dailyCollectionResult"></div>
 </div>
+<script>
+async function initDailyCollectionInstitution() {
+  const select = document.getElementById("dailyCollectionInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    alert("Institution Loading Error: " + error.message);
+  }
+}
+
+initDailyCollectionInstitution();
+</script>
