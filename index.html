@@ -4673,3 +4673,29 @@ async function exportClassCollection() {
   }
 }
 </script>
+<div id="dailyCollectionPanel" style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+  <h2>Date-wise Daily Collection Report</h2>
+
+  <label>Select Institution</label>
+  <select id="dailyCollectionInstitution">
+    <option value="">Select Institution</option>
+  </select>
+
+  <br><br>
+
+  <label>From Date</label>
+  <input type="date" id="dailyCollectionFrom">
+
+  <br><br>
+
+  <label>To Date</label>
+  <input type="date" id="dailyCollectionTo">
+
+  <br><br>
+
+  <button onclick="loadDailyCollectionReport()">
+    Generate Daily Collection Report
+  </button>
+
+  <div id="dailyCollectionResult"></div>
+</div>
