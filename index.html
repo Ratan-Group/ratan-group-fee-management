@@ -4457,3 +4457,102 @@ async function initClassCollectionInstitution() {
 
 initClassCollectionInstitution();
 </script>
+<script>
+async function loadClassCollectionReport() {
+  const institutionId =
+    document.getElementById("classCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("classCollectionFrom").value;
+  const toDate =
+    document.getElementById("classCollectionTo").value;
+  const resultBox =
+    document.getElementById("classCollectionResult");
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  resultBox.innerHTML = "Loading report...";
+
+  try {
+    const { data: payments, error: paymentError } = await db
+      .from("payments")
+      .select("student_id,amount,payment_date")
+      .eq("institution_id", institutionId)
+      .gte("payment_date", fromDate || "2000-01-01")
+      .lte("payment_date", toDate || "2099-12-31");
+
+    if (paymentError) throw paymentError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,class_course_id")
+      .eq("institution_id", institutionId);
+
+    if (studentError) throw studentError;
+
+    const { data: classes, error: classError } = await db
+      .from("classes_courses")
+      .select("id,name")
+      .eq("institution_id", institutionId);
+
+    if (classError) throw classError;
+
+    const studentMap = {};
+    (students || []).forEach(s => {
+      studentMap[s.id] = s.class_course_id;
+    });
+
+    const classMap = {};
+    (classes || []).forEach(c => {
+      classMap[c.id] = c.name;
+    });
+
+    const totals = {};
+    let grandTotal = 0;
+
+    (payments || []).forEach(p => {
+      const classId = studentMap[p.student_id];
+      const className = classMap[classId] || "Other";
+      const amount = Number(p.amount || 0);
+
+      if (!totals[className]) {
+        totals[className] = { amount: 0, transactions: 0 };
+      }
+
+      totals[className].amount += amount;
+      totals[className].transactions += 1;
+      grandTotal += amount;
+    });
+
+    let html = `
+      <h3>Class-wise Collection Summary</h3>
+      <h3>Total Collection: ₹${grandTotal.toFixed(2)}</h3>
+      <table border="1" cellpadding="8" style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Class/Course</th>
+          <th>Transactions</th>
+          <th>Collection</th>
+        </tr>
+    `;
+
+    Object.entries(totals).forEach(([name, item]) => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(name)}</td>
+          <td>${item.transactions}</td>
+          <td>₹${item.amount.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table>";
+
+    resultBox.innerHTML = html;
+
+  } catch (error) {
+    resultBox.innerHTML = "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
