@@ -4725,3 +4725,101 @@ async function initDailyCollectionInstitution() {
 
 initDailyCollectionInstitution();
 </script>
+<script>
+async function loadDailyCollectionReport() {
+  const institutionId =
+    document.getElementById("dailyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("dailyCollectionFrom").value;
+  const toDate =
+    document.getElementById("dailyCollectionTo").value;
+  const resultBox =
+    document.getElementById("dailyCollectionResult");
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  resultBox.innerHTML = "Loading report...";
+
+  try {
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode,receipt_no")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const daily = {};
+    let grandTotal = 0;
+
+    (data || []).forEach(p => {
+      const date = p.payment_date
+        ? String(p.payment_date).slice(0, 10)
+        : "Unknown";
+
+      const amount = Number(p.amount || 0);
+      const mode = (p.payment_mode || "Other").trim();
+
+      if (!daily[date]) {
+        daily[date] = {
+          total: 0,
+          transactions: 0,
+          modes: {}
+        };
+      }
+
+      daily[date].total += amount;
+      daily[date].transactions += 1;
+      daily[date].modes[mode] =
+        (daily[date].modes[mode] || 0) + amount;
+
+      grandTotal += amount;
+    });
+
+    let html = `
+      <h3>Daily Collection Summary</h3>
+      <h3>Total Collection: ₹${grandTotal.toFixed(2)}</h3>
+      <table border="1" cellpadding="7"
+        style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Date</th>
+          <th>Transactions</th>
+          <th>Total Collection</th>
+          <th>Payment Mode Summary</th>
+        </tr>
+    `;
+
+    Object.entries(daily).sort((a,b) => a[0].localeCompare(b[0]))
+      .forEach(([date, item]) => {
+        const modeText = Object.entries(item.modes)
+          .map(([mode, amount]) =>
+            `${escapeGroupText(mode)}: ₹${amount.toFixed(2)}`
+          ).join("<br>");
+
+        html += `
+          <tr>
+            <td>${escapeGroupText(date)}</td>
+            <td>${item.transactions}</td>
+            <td>₹${item.total.toFixed(2)}</td>
+            <td>${modeText}</td>
+          </tr>
+        `;
+      });
+
+    html += "</table>";
+
+    resultBox.innerHTML = html;
+
+  } catch (error) {
+    resultBox.innerHTML =
+      "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
