@@ -4828,3 +4828,112 @@ async function loadDailyCollectionReport() {
   }
 }
 </script>
+<script>
+async function exportDailyCollection() {
+  const institutionId =
+    document.getElementById("dailyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("dailyCollectionFrom").value;
+  const toDate =
+    document.getElementById("dailyCollectionTo").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode,receipt_no")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const daily = {};
+
+    (data || []).forEach(p => {
+      const date = p.payment_date
+        ? String(p.payment_date).slice(0, 10)
+        : "Unknown";
+      const mode = (p.payment_mode || "Other").trim();
+
+      if (!daily[date]) {
+        daily[date] = {
+          total: 0,
+          transactions: 0,
+          modes: {}
+        };
+      }
+
+      const amount = Number(p.amount || 0);
+      daily[date].total += amount;
+      daily[date].transactions += 1;
+      daily[date].modes[mode] =
+        (daily[date].modes[mode] || 0) + amount;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Date", "Transactions", "Total Collection", "Payment Mode Summary"]
+    ];
+
+    Object.entries(daily)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .forEach(([date, item]) => {
+        const modeText = Object.entries(item.modes)
+          .map(([mode, amount]) => `${mode}: ₹${amount.toFixed(2)}`)
+          .join(" | ");
+
+        rows.push([
+          date,
+          item.transactions,
+          item.total.toFixed(2),
+          modeText
+        ]);
+      });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Daily_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Daily Collection Excel downloaded!");
+
+  } catch (error) {
+    console.error(error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
