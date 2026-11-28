@@ -4405,3 +4405,29 @@ async function exportClassOutstanding() {
   }
 }
 </script>
+<div id="classCollectionPanel" style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+  <h2>Class-wise Fee Collection Report</h2>
+
+  <label>Select Institution</label>
+  <select id="classCollectionInstitution">
+    <option value="">Select Institution</option>
+  </select>
+
+  <br><br>
+
+  <label>From Date</label>
+  <input type="date" id="classCollectionFrom">
+
+  <br><br>
+
+  <label>To Date</label>
+  <input type="date" id="classCollectionTo">
+
+  <br><br>
+
+  <button onclick="loadClassCollectionReport()">
+    Generate Class-wise Collection
+  </button>
+
+  <div id="classCollectionResult"></div>
+</div>
