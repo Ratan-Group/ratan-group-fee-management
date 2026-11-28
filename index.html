@@ -4561,3 +4561,115 @@ async function loadClassCollectionReport() {
   }
 }
 </script>
+<script>
+async function exportClassCollection() {
+  const institutionId =
+    document.getElementById("classCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("classCollectionFrom").value;
+  const toDate =
+    document.getElementById("classCollectionTo").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("student_id,amount,payment_date")
+      .eq("institution_id", institutionId);
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data: payments, error: paymentError } = await query;
+    if (paymentError) throw paymentError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,class_course_id")
+      .eq("institution_id", institutionId);
+
+    if (studentError) throw studentError;
+
+    const { data: classes, error: classError } = await db
+      .from("classes_courses")
+      .select("id,name")
+      .eq("institution_id", institutionId);
+
+    if (classError) throw classError;
+
+    const studentMap = {};
+    (students || []).forEach(s => {
+      studentMap[s.id] = s.class_course_id;
+    });
+
+    const classMap = {};
+    (classes || []).forEach(c => {
+      classMap[c.id] = c.name;
+    });
+
+    const totals = {};
+
+    (payments || []).forEach(p => {
+      const className =
+        classMap[studentMap[p.student_id]] || "Other";
+
+      if (!totals[className]) {
+        totals[className] = { amount: 0, transactions: 0 };
+      }
+
+      totals[className].amount += Number(p.amount || 0);
+      totals[className].transactions += 1;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Class/Course", "Transactions", "Collection Amount"]
+    ];
+
+    Object.entries(totals).forEach(([name, item]) => {
+      rows.push([name, item.transactions, item.amount.toFixed(2)]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Classwise_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Class-wise Collection Excel downloaded!");
+
+  } catch (error) {
+    console.error(error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
