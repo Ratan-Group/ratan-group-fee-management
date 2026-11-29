@@ -122,7 +122,12 @@ async function loadDashboard(userId){
       "Institution: "+institution.name+" ("+institution.code+")";
   }
 }
+  if (profile.role === "accountant") {
+    document.getElementById("accountantDashboard")
+      .classList.remove("hidden");
 
+    await loadAccountantDashboard(profile.institution_id);
+  }
 async function logoutUser(){
   await db.auth.signOut();
   location.reload();
