@@ -5334,3 +5334,108 @@ async function loadFeeCollectionDashboard() {
 
 loadFeeCollectionDashboard();
 </script>
+<div id="outstandingDashboard"
+style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+
+  <h2>Ratan Group Outstanding Fees</h2>
+
+  <button onclick="loadOutstandingDashboard()">
+    Refresh Outstanding
+  </button>
+
+  <div id="outstandingDashboardResult">
+    Outstanding Loading...
+  </div>
+
+</div>
+<script>
+async function loadOutstandingDashboard() {
+  const box = document.getElementById("outstandingDashboardResult");
+  box.innerHTML = "Loading Outstanding Fees...";
+
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,institution_id,amount");
+
+    if (chargeError) throw chargeError;
+
+    const { data: allocations, error: allocationError } = await db
+      .from("payment_allocations")
+      .select("charge_id,amount");
+
+    if (allocationError) throw allocationError;
+
+    const paidByCharge = {};
+
+    (allocations || []).forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const totals = {};
+    (institutions || []).forEach(inst => {
+      totals[inst.id] = {
+        name: inst.name,
+        outstanding: 0
+      };
+    });
+
+    let grandOutstanding = 0;
+
+    (charges || []).forEach(charge => {
+      const total = Number(charge.amount || 0);
+      const paid = paidByCharge[charge.id] || 0;
+      const due = Math.max(0, total - paid);
+
+      if (totals[charge.institution_id]) {
+        totals[charge.institution_id].outstanding += due;
+      }
+
+      grandOutstanding += due;
+    });
+
+    let html = `
+      <div style="padding:15px;background:#fff3e0;border-radius:8px;margin-top:15px;">
+        <b>Total Outstanding Fees</b>
+        <h2>₹${grandOutstanding.toFixed(2)}</h2>
+      </div>
+
+      <h3>Institution-wise Outstanding</h3>
+
+      <div style="overflow-x:auto;">
+      <table border="1" cellpadding="8"
+        style="border-collapse:collapse;width:100%;">
+        <tr>
+          <th>Institution</th>
+          <th>Outstanding Fees</th>
+        </tr>
+    `;
+
+    Object.values(totals).forEach(inst => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>₹${inst.outstanding.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table></div>";
+    box.innerHTML = html;
+
+  } catch (error) {
+    box.innerHTML = "Outstanding Error: " +
+      escapeGroupText(error.message);
+  }
+}
+
+loadOutstandingDashboard();
+</script>
