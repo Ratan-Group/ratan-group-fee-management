@@ -5106,3 +5106,119 @@ async function loadMonthlyCollectionReport() {
   }
 }
 </script>
+<script>
+async function exportMonthlyCollection() {
+  const institutionId =
+    document.getElementById("monthlyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("monthlyCollectionFrom").value;
+  const toDate =
+    document.getElementById("monthlyCollectionTo").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const monthly = {};
+
+    (data || []).forEach(p => {
+      const date = String(p.payment_date || "").slice(0, 10);
+      if (!date) return;
+
+      const month = date.slice(0, 7);
+      const amount = Number(p.amount || 0);
+      const mode = (p.payment_mode || "Other").toLowerCase();
+
+      if (!monthly[month]) {
+        monthly[month] = {
+          transactions: 0,
+          cash: 0,
+          upi: 0,
+          online: 0,
+          other: 0,
+          total: 0
+        };
+      }
+
+      const item = monthly[month];
+      item.transactions++;
+      item.total += amount;
+
+      if (mode.includes("cash")) item.cash += amount;
+      else if (mode.includes("upi")) item.upi += amount;
+      else if (mode.includes("online") || mode.includes("net"))
+        item.online += amount;
+      else item.other += amount;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Month", "Transactions", "Cash", "UPI", "Online", "Other", "Total"]
+    ];
+
+    Object.entries(monthly)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .forEach(([month, item]) => {
+        rows.push([
+          month,
+          item.transactions,
+          item.cash,
+          item.upi,
+          item.online,
+          item.other,
+          item.total
+        ]);
+      });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Monthly_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Monthly Collection Excel file downloaded successfully!");
+
+  } catch (error) {
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
