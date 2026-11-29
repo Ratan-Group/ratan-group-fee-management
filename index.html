@@ -4937,3 +4937,55 @@ async function exportDailyCollection() {
   }
 }
 </script>
+<div id="monthlyCollectionPanel" style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+  <h2>Month-wise Fee Collection Report</h2>
+
+  <label>Select Institution</label>
+  <select id="monthlyCollectionInstitution">
+    <option value="">Select Institution</option>
+  </select>
+
+  <br><br>
+
+  <label>From Date</label>
+  <input type="date" id="monthlyCollectionFrom">
+
+  <br><br>
+
+  <label>To Date</label>
+  <input type="date" id="monthlyCollectionTo">
+
+  <br><br>
+
+  <button onclick="loadMonthlyCollectionReport()">
+    Generate Monthly Collection Report
+  </button>
+
+  <div id="monthlyCollectionResult"></div>
+</div>
+<script>
+async function initMonthlyCollectionInstitution() {
+  const select = document.getElementById("monthlyCollectionInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    alert("Institution Loading Error: " + error.message);
+  }
+}
+
+initMonthlyCollectionInstitution();
+</script>
