@@ -5533,3 +5533,100 @@ loadStudentStrengthDashboard();
     Download Complete Group Report
   </button>
 </div>
+<script>
+async function exportGroupDashboardReport() {
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const { data: payments, error: payError } = await db
+      .from("payments")
+      .select("institution_id,amount");
+
+    if (payError) throw payError;
+
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,institution_id,amount");
+
+    if (chargeError) throw chargeError;
+
+    const { data: allocations, error: allocationError } = await db
+      .from("payment_allocations")
+      .select("charge_id,amount");
+
+    if (allocationError) throw allocationError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,institution_id")
+      .eq("active", true);
+
+    if (studentError) throw studentError;
+
+    const paidByCharge = {};
+    (allocations || []).forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const rows = [
+      ["Institution", "Total Collection", "Outstanding Fees", "Active Students"]
+    ];
+
+    (institutions || []).forEach(inst => {
+      const collection = (payments || [])
+        .filter(p => p.institution_id === inst.id)
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+      const outstanding = (charges || [])
+        .filter(c => c.institution_id === inst.id)
+        .reduce((sum, c) => {
+          return sum + Math.max(
+            0,
+            Number(c.amount || 0) - (paidByCharge[c.id] || 0)
+          );
+        }, 0);
+
+      const studentCount = (students || [])
+        .filter(s => s.institution_id === inst.id).length;
+
+      rows.push([
+        inst.name,
+        collection.toFixed(2),
+        outstanding.toFixed(2),
+        studentCount
+      ]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Group_Complete_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Complete Group Report downloaded successfully!");
+
+  } catch (error) {
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
