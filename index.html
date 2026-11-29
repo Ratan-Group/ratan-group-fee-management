@@ -5222,3 +5222,115 @@ async function exportMonthlyCollection() {
   }
 }
 </script>
+<div id="feeCollectionDashboard"
+style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+
+  <h2>Ratan Group Fee Collection Dashboard</h2>
+
+  <button onclick="loadFeeCollectionDashboard()">
+    Refresh Dashboard
+  </button>
+
+  <div id="feeCollectionDashboardResult">
+    Dashboard Loading...
+  </div>
+
+</div>
+<script>
+async function loadFeeCollectionDashboard() {
+  const box = document.getElementById("feeCollectionDashboardResult");
+  box.innerHTML = "Loading Dashboard...";
+
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const today = new Date();
+    const todayStr = today.toLocaleDateString("en-CA");
+    const monthStart = todayStr.slice(0, 7) + "-01";
+
+    const { data: payments, error: payError } = await db
+      .from("payments")
+      .select("institution_id,payment_date,amount");
+
+    if (payError) throw payError;
+
+    let todayTotal = 0;
+    let monthTotal = 0;
+    let grandTotal = 0;
+
+    const institutionTotals = {};
+
+    (institutions || []).forEach(inst => {
+      institutionTotals[inst.id] = {
+        name: inst.name,
+        total: 0
+      };
+    });
+
+    (payments || []).forEach(p => {
+      const amount = Number(p.amount || 0);
+      const date = String(p.payment_date || "").slice(0, 10);
+
+      grandTotal += amount;
+
+      if (date === todayStr) todayTotal += amount;
+      if (date >= monthStart && date <= todayStr) monthTotal += amount;
+
+      if (institutionTotals[p.institution_id]) {
+        institutionTotals[p.institution_id].total += amount;
+      }
+    });
+
+    let html = `
+      <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:15px;">
+        <div style="padding:15px;background:#e8f5e9;border-radius:8px;flex:1;min-width:140px;">
+          <b>Today's Collection</b>
+          <h2>₹${todayTotal.toFixed(2)}</h2>
+        </div>
+
+        <div style="padding:15px;background:#e3f2fd;border-radius:8px;flex:1;min-width:140px;">
+          <b>This Month Collection</b>
+          <h2>₹${monthTotal.toFixed(2)}</h2>
+        </div>
+
+        <div style="padding:15px;background:#fff3e0;border-radius:8px;flex:1;min-width:140px;">
+          <b>Total Collection</b>
+          <h2>₹${grandTotal.toFixed(2)}</h2>
+        </div>
+      </div>
+
+      <h3>Institution-wise Collection</h3>
+      <div style="overflow-x:auto;">
+      <table border="1" cellpadding="8"
+        style="border-collapse:collapse;width:100%;">
+        <tr>
+          <th>Institution</th>
+          <th>Total Collection</th>
+        </tr>
+    `;
+
+    Object.values(institutionTotals).forEach(inst => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>₹${inst.total.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table></div>";
+    box.innerHTML = html;
+
+  } catch (error) {
+    box.innerHTML = "Dashboard Error: " +
+      escapeGroupText(error.message);
+  }
+}
+
+loadFeeCollectionDashboard();
+</script>
