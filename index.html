@@ -5665,4 +5665,56 @@ async function exportGroupDashboardReport() {
     alert("Export Error: " + error.message);
   }
 }
+  async function loadAccountantDashboard(institutionId) {
+  const today = new Date();
+  const startMonth = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    1
+  ).toISOString().slice(0, 10);
+
+  const todayDate = today.toISOString().slice(0, 10);
+
+  const { data: payments, error } = await db
+    .from("payments")
+    .select("amount,payment_date")
+    .eq("institution_id", institutionId);
+
+  if (error) {
+    document.getElementById("accDashboardMessage").textContent =
+      error.message;
+    return;
+  }
+
+  const rows = payments || [];
+
+  const todayRows = rows.filter(
+    p => p.payment_date === todayDate
+  );
+
+  const monthRows = rows.filter(
+    p => p.payment_date >= startMonth &&
+         p.payment_date <= todayDate
+  );
+
+  const todayTotal = todayRows.reduce(
+    (sum, p) => sum + Number(p.amount || 0), 0
+  );
+
+  const monthTotal = monthRows.reduce(
+    (sum, p) => sum + Number(p.amount || 0), 0
+  );
+
+  document.getElementById("accTodayCollection").textContent =
+    "₹" + todayTotal.toLocaleString("en-IN");
+
+  document.getElementById("accMonthCollection").textContent =
+    "₹" + monthTotal.toLocaleString("en-IN");
+
+  document.getElementById("accReceiptCount").textContent =
+    rows.length;
+
+  document.getElementById("accDashboardMessage").textContent =
+    "Collection data loaded successfully.";
+  }
 </script>
