@@ -1169,6 +1169,17 @@ async function deleteStudent(id, name) {
   }
 
   async function importFeePlans() {
+        const { data: profile, error: profileError } = await db
+      .from('user_profiles')
+      .select('role, active')
+      .eq('user_id', (await db.auth.getUser()).data.user.id)
+      .single();
+
+    if (profileError || !profile || !profile.active ||
+        !['super_admin', 'institution_admin'].includes(profile.role)) {
+      status('Access denied! Only Institution Admin or Super Admin can import Fee Plans.');
+      return;
+    }
     if (!pendingFeeRows.length || !pendingContext) {
       status('Please preview the Excel file first.');
       return;
