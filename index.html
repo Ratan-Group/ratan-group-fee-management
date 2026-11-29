@@ -5453,3 +5453,76 @@ style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
   </div>
 
 </div>
+<script>
+async function loadStudentStrengthDashboard() {
+  const box = document.getElementById("studentStrengthResult");
+  box.innerHTML = "Loading Students...";
+
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,institution_id")
+      .eq("active", true);
+
+    if (studentError) throw studentError;
+
+    const counts = {};
+    (institutions || []).forEach(inst => {
+      counts[inst.id] = {
+        name: inst.name,
+        total: 0
+      };
+    });
+
+    (students || []).forEach(student => {
+      if (counts[student.institution_id]) {
+        counts[student.institution_id].total++;
+      }
+    });
+
+    const grandTotal = (students || []).length;
+
+    let html = `
+      <div style="padding:15px;background:#e3f2fd;border-radius:8px;margin-top:15px;">
+        <b>Total Active Students</b>
+        <h2>${grandTotal}</h2>
+      </div>
+
+      <h3>Institution-wise Student Count</h3>
+
+      <div style="overflow-x:auto;">
+      <table border="1" cellpadding="8"
+        style="border-collapse:collapse;width:100%;">
+        <tr>
+          <th>Institution</th>
+          <th>Active Students</th>
+        </tr>
+    `;
+
+    Object.values(counts).forEach(inst => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>${inst.total}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table></div>";
+    box.innerHTML = html;
+
+  } catch (error) {
+    box.innerHTML = "Student Dashboard Error: " +
+      escapeGroupText(error.message);
+  }
+}
+
+loadStudentStrengthDashboard();
+</script>
