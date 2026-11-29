@@ -71,7 +71,7 @@ button.secondary{background:#475569}
 const SUPABASE_URL = "https://foycurwdcudglaoeggcx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_APIOXMjD-OLDgI9pHmHwbw_Yo_1qXUn";
 
-const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 window.db = db;
 async function loginUser(){
   const email=document.getElementById("email").value.trim();
