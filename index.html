@@ -38,6 +38,31 @@ button.secondary{background:#475569}
 <h3 id="userName"></h3>
 <p id="userRole"></p>
 <div id="institutionList"></div>
+  <div id="accountantDashboard" class="hidden">
+  <h3>Accountant Dashboard</h3>
+
+  <div class="item">
+    <h4>Today's Collection</h4>
+    <h2 id="accTodayCollection">Loading...</h2>
+  </div>
+
+  <div class="item">
+    <h4>This Month Collection</h4>
+    <h2 id="accMonthCollection">Loading...</h2>
+  </div>
+
+  <div class="item">
+    <h4>Total Receipts</h4>
+    <h2 id="accReceiptCount">Loading...</h2>
+  </div>
+
+  <div class="item">
+    <h4>Outstanding Fees</h4>
+    <h2 id="accOutstanding">Loading...</h2>
+  </div>
+
+  <div id="accDashboardMessage"></div>
+  </div>
 <button class="secondary" onclick="logoutUser()">Logout</button>
 </section>
 </main>
