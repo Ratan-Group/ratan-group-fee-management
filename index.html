@@ -4989,3 +4989,115 @@ async function initMonthlyCollectionInstitution() {
 
 initMonthlyCollectionInstitution();
 </script>
+<script>
+async function loadMonthlyCollectionReport() {
+  const institutionId =
+    document.getElementById("monthlyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("monthlyCollectionFrom").value;
+  const toDate =
+    document.getElementById("monthlyCollectionTo").value;
+  const resultBox =
+    document.getElementById("monthlyCollectionResult");
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  resultBox.innerHTML = "Loading report...";
+
+  try {
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const monthly = {};
+    let grandTotal = 0;
+
+    (data || []).forEach(p => {
+      const date = p.payment_date
+        ? String(p.payment_date).slice(0, 10)
+        : "";
+      if (!date) return;
+
+      const month = date.slice(0, 7);
+      const amount = Number(p.amount || 0);
+      const mode = (p.payment_mode || "Other").trim().toLowerCase();
+
+      if (!monthly[month]) {
+        monthly[month] = {
+          total: 0,
+          transactions: 0,
+          cash: 0,
+          upi: 0,
+          online: 0,
+          other: 0
+        };
+      }
+
+      monthly[month].total += amount;
+      monthly[month].transactions += 1;
+
+      if (mode.includes("cash")) {
+        monthly[month].cash += amount;
+      } else if (mode.includes("upi")) {
+        monthly[month].upi += amount;
+      } else if (mode.includes("online") || mode.includes("net")) {
+        monthly[month].online += amount;
+      } else {
+        monthly[month].other += amount;
+      }
+
+      grandTotal += amount;
+    });
+
+    let html = `
+      <h3>Monthly Collection Summary</h3>
+      <h3>Total Collection: ₹${grandTotal.toFixed(2)}</h3>
+      <div style="overflow-x:auto">
+      <table border="1" cellpadding="7"
+        style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Month</th>
+          <th>Transactions</th>
+          <th>Cash</th>
+          <th>UPI</th>
+          <th>Online</th>
+          <th>Other</th>
+          <th>Total</th>
+        </tr>
+    `;
+
+    Object.entries(monthly).sort((a,b) => a[0].localeCompare(b[0]))
+      .forEach(([month, item]) => {
+        html += `
+          <tr>
+            <td>${escapeGroupText(month)}</td>
+            <td>${item.transactions}</td>
+            <td>₹${item.cash.toFixed(2)}</td>
+            <td>₹${item.upi.toFixed(2)}</td>
+            <td>₹${item.online.toFixed(2)}</td>
+            <td>₹${item.other.toFixed(2)}</td>
+            <td>₹${item.total.toFixed(2)}</td>
+          </tr>
+        `;
+      });
+
+    html += "</table></div>";
+    resultBox.innerHTML = html;
+
+  } catch (error) {
+    resultBox.innerHTML =
+      "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
