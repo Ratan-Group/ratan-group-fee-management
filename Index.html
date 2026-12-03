@@ -2214,12 +2214,13 @@ const { data: openingBalances, error: openingError } = await db
 
 if (openingError) throw openingError;
 
-console.log("DEBUG OPENING:", {
-  iid,
-  sid,
-  studentIds,
-  openingBalances
-});
+alert(
+  "Institution: " + iid +
+  "\nSession: " + sid +
+  "\nStudents: " + studentIds.length +
+  "\nOpening Records: " + (openingBalances || []).length +
+  "\nOpening Data: " + JSON.stringify(openingBalances)
+);
 
 const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
