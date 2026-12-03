@@ -2203,14 +2203,9 @@ async function deleteStudent(id, name) {
 
         const studentIds = [...new Set(charges.map(x => x.student_id))];
         const headIds = [...new Set(charges.map(x => x.fee_head_id))];
-        const chargeIds = charges.map(x => x.id);
+const chargeIds = charges.map(x => x.id);
+
 const { data: openingBalances, error: openingError } = await db
-  console.log("DEBUG OPENING:", {
-  iid,
-  sid,
-  studentIds,
-  openingBalances
-});
   .from("student_opening_balances")
   .select("student_id,school_fee_total,school_fee_opening_received,school_fee_opening_due")
   .eq("institution_id", iid)
@@ -2219,36 +2214,16 @@ const { data: openingBalances, error: openingError } = await db
 
 if (openingError) throw openingError;
 
-console.log("Opening Balance Data:", openingBalances);
-console.log("iid:", iid, "sid:", sid);
-console.log("studentIds:", studentIds);
-console.log("openingMap:", openingMap);
+console.log("DEBUG OPENING:", {
+  iid,
+  sid,
+  studentIds,
+  openingBalances
+});
 
 const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
 );
-        const [studentResult, headResult, allocationResult] = await Promise.all([
-          db.from("students")
-            .select("id,admission_no,full_name")
-            .in("id", studentIds),
-
-          db.from("fee_heads")
-            .select("id,name")
-            .in("id", headIds),
-
-          db.from("payment_allocations")
-            .select("charge_id,amount")
-            .eq("institution_id", iid)
-            .in("charge_id", chargeIds)
-        ]);
-
-        if (studentResult.error) throw studentResult.error;
-        if (headResult.error) throw headResult.error;
-        if (allocationResult.error) throw allocationResult.error;
-
-        const studentMap = Object.fromEntries(
-          (studentResult.data || []).map(x => [x.id, x])
-        );
         const headMap = Object.fromEntries(
           (headResult.data || []).map(x => [x.id, x.name])
         );
