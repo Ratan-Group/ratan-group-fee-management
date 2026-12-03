@@ -2675,7 +2675,11 @@ if (headResult.error) throw headResult.error;
 if (openingResult.error) throw openingResult.error;
 
 const opening = openingResult.data || {};
-
+alert(
+  "Student ID: " + studentId +
+  "\nOpening Balance Data: " +
+  JSON.stringify(openingResult.data)
+);
 const paidMap = {};
 (allocResult.data || []).forEach(x => {
   paidMap[x.charge_id] =
