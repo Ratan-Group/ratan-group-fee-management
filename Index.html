@@ -2225,7 +2225,8 @@ alert(
 const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
 );
-        const [studentResult, headResult, allocationResult] =
+
+const [studentResult, headResult, allocationResult] =
   await Promise.all([
     db.from("students")
       .select("id,admission_no,full_name")
@@ -2245,7 +2246,9 @@ const openingMap = Object.fromEntries(
 
 if (studentResult.error) throw studentResult.error;
 if (headResult.error) throw headResult.error;
-if (allocationResult.error) throw allocationResult.error;
+if (allocationResult.error) throw allocationResult.error;in("charge_id", chargeIds)
+  ]);
+
 
 const studentMap = Object.fromEntries(
   (studentResult.data || []).map(x => [x.id, x])
