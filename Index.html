@@ -2100,7 +2100,10 @@ async function deleteStudent(id, name) {
 
     $("fdInstitution").onchange = loadSessions;
     $("fdSession").onchange = loadStudents;
-    $("fdLoad").onclick = loadDueList;
+    $("fdLoad").onclick = () => {
+  alert("BUTTON CLICKED");
+  loadDueList();
+};
 
     async function loadInstitutions() {
       msg("Loading institutions...");
