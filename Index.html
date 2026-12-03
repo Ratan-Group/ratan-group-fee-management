@@ -2268,60 +2268,175 @@ const studentMap = Object.fromEntries(
 
   const remaining = Math.max(0, amount - paidAmount);
 
-  total += amount;
-  paid += paidAmount;
-  balance += remaining;
+async function loadDueList() {
+  const iid = $("fdInstitution").value;
+  const sid = $("fdSession").value;
+  const selectedStudent = $("fdStudent").value;
 
-  return `<tr>
-    <td>${i + 1}</td>
-    <td>${esc(student.admission_no || "")}</td>
-    <td>${esc(student.full_name || "Unknown")}</td>
-    <td>${esc(headMap[c.fee_head_id] || "Fee")}</td>
-    <td>${esc(c.frequency || "")}</td>
-    <td>${esc(c.description || "")}</td>
-    <td>${esc(c.due_date || "")}</td>
-    <td>₹${money(amount)}</td>
-    <td>₹${money(paidAmount)}</td>
-    <td><b>₹${money(remaining)}</b></td>
-  </tr>`;
-}).join("");
+  if (!iid || !sid) {
+    return msg("Institution aur Session select karein.", "red");
+  }
 
-        $("fdSummary").innerHTML = `
-          <div style="padding:12px;background:#f1f5f9;border-radius:8px;margin:10px 0">
-            <b>Total Fee:</b> ₹${money(total)} &nbsp; | &nbsp;
-            <b>Paid:</b> ₹${money(paid)} &nbsp; | &nbsp;
-            <b>Balance:</b> ₹${money(balance)}
-          </div>`;
+  $("fdLoad").disabled = true;
+  msg("Fee Due List load ho rahi hai...");
 
-        $("fdResults").innerHTML = `
-          <table border="1" cellpadding="7" cellspacing="0"
-            style="border-collapse:collapse;width:100%;font-size:13px">
-            <thead>
-              <tr>
-                <th>#</th><th>Admission No.</th><th>Student</th>
-                <th>Fee Head</th><th>Frequency</th><th>Description</th>
-                <th>Due Date</th><th>Total</th><th>Paid</th><th>Balance</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>`;
+  try {
+    let q = db.from("student_charges")
+      .select("id,student_id,fee_head_id,description,amount,due_date,frequency,period_start,period_end")
+      .eq("institution_id", iid)
+      .eq("session_id", sid)
+      .order("due_date");
 
-        msg(`Success! ${charges.length} Fee Due records loaded.`, "green");
-
-      } catch (e) {
-        msg("Error: " + (e.message || e), "red");
-      } finally {
-        $("fdLoad").disabled = false;
-      }
+    if (selectedStudent) {
+      q = q.eq("student_id", selectedStudent);
     }
-  }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", setupFeeDueList);
-  } else {
-    setupFeeDueList();
+    const { data: charges, error: chargeError } = await q;
+    if (chargeError) throw chargeError;
+
+    if (!charges || charges.length === 0) {
+      $("fdSummary").innerHTML = "";
+      $("fdResults").innerHTML =
+        "Is selection ke liye koi Fee Due record nahi mila.";
+      return msg("No Fee Due records found.", "orange");
+    }
+
+    const studentIds = [...new Set(charges.map(x => x.student_id))];
+    const headIds = [...new Set(
+      charges.map(x => x.fee_head_id).filter(Boolean)
+    )];
+    const chargeIds = charges.map(x => x.id);
+
+    const [openingResult, studentResult, headResult, allocationResult] =
+      await Promise.all([
+        db.from("student_opening_balances")
+          .select("student_id,school_fee_total,school_fee_opening_received,school_fee_opening_due")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .in("student_id", studentIds),
+
+        db.from("students")
+          .select("id,admission_no,full_name")
+          .eq("institution_id", iid)
+          .in("id", studentIds),
+
+        headIds.length
+          ? db.from("fee_heads")
+              .select("id,name")
+              .eq("institution_id", iid)
+              .in("id", headIds)
+          : Promise.resolve({ data: [], error: null }),
+
+        db.from("payment_allocations")
+          .select("charge_id,amount")
+          .eq("institution_id", iid)
+          .in("charge_id", chargeIds)
+      ]);
+
+    const queryErrors = [
+      openingResult.error,
+      studentResult.error,
+      headResult.error,
+      allocationResult.error
+    ].filter(Boolean);
+
+    if (queryErrors.length) {
+      throw new Error(
+        queryErrors.map(e => e.message || String(e)).join(" | ")
+      );
+    }
+
+    const openingBalances = openingResult.data || [];
+
+    const openingMap = Object.fromEntries(
+      openingBalances.map(x => [x.student_id, x])
+    );
+
+    const studentMap = Object.fromEntries(
+      (studentResult.data || []).map(x => [x.id, x])
+    );
+
+    const headMap = Object.fromEntries(
+      (headResult.data || []).map(x => [x.id, x.name])
+    );
+
+    const paidMap = {};
+
+    (allocationResult.data || []).forEach(x => {
+      paidMap[x.charge_id] =
+        (paidMap[x.charge_id] || 0) + Number(x.amount || 0);
+    });
+
+    let total = 0;
+    let paid = 0;
+    let balance = 0;
+
+    const rows = charges.map((c, i) => {
+      const student = studentMap[c.student_id] || {};
+      const opening = openingMap[c.student_id] || {};
+
+      const isOpening = c.frequency === "opening_balance";
+
+      let amount = Number(c.amount || 0);
+      let paidAmount = Number(paidMap[c.id] || 0);
+
+      if (isOpening) {
+        amount = Number(opening.school_fee_total || 0);
+        paidAmount += Number(
+          opening.school_fee_opening_received || 0
+        );
+      }
+
+      const remaining = Math.max(0, amount - paidAmount);
+
+      total += amount;
+      paid += paidAmount;
+      balance += remaining;
+
+      return `<tr>
+        <td>${i + 1}</td>
+        <td>${esc(student.admission_no || "")}</td>
+        <td>${esc(student.full_name || "Unknown")}</td>
+        <td>${esc(headMap[c.fee_head_id] || "Fee")}</td>
+        <td>${esc(c.frequency || "")}</td>
+        <td>${esc(c.description || "")}</td>
+        <td>${esc(c.due_date || "")}</td>
+        <td>₹${money(amount)}</td>
+        <td>₹${money(paidAmount)}</td>
+        <td><b>₹${money(remaining)}</b></td>
+      </tr>`;
+    }).join("");
+
+    $("fdSummary").innerHTML = `
+      <div style="padding:12px;background:#f1f5f9;border-radius:8px;margin:10px 0">
+        <b>Total Fee:</b> ₹${money(total)} &nbsp; | &nbsp;
+        <b>Paid:</b> ₹${money(paid)} &nbsp; | &nbsp;
+        <b>Balance:</b> ₹${money(balance)}
+      </div>`;
+
+    $("fdResults").innerHTML = `
+      <table border="1" cellpadding="7" cellspacing="0"
+        style="border-collapse:collapse;width:100%;font-size:13px">
+        <thead>
+          <tr>
+            <th>#</th><th>Admission No.</th><th>Student</th>
+            <th>Fee Head</th><th>Frequency</th><th>Description</th>
+            <th>Due Date</th><th>Total</th><th>Paid</th><th>Balance</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+
+    msg(`Success! ${charges.length} Fee Due records loaded.`, "green");
+
+  } catch (e) {
+    console.error("Fee Due List Error:", e);
+    msg("Error: " + (e.message || String(e)), "red");
+  } finally {
+    $("fdLoad").disabled = false;
   }
-})();
+}
+
 </script>
 <script>
 (function () {
