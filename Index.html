@@ -3261,7 +3261,11 @@ async function loadOutstandingReport() {
     const studentMap = Object.fromEntries(
       (studentResult.data || []).map(s => [s.id, s])
     );
-
+alert(
+  "Opening rows: " + (openingResult.data || []).length +
+  "\nError: " + (openingResult.error?.message || "None") +
+  "\nStudent IDs: " + studentIds.length
+);
     const openingMap = Object.fromEntries(
       (openingResult.data || []).map(o => [o.student_id, o])
     );
