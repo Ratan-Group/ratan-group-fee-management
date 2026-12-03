@@ -515,24 +515,333 @@ async function editStudent(s) {
   await loadStudents();
 }
 
-async function deleteStudent(id, name) {
-  if (!confirm('Are you sure you want to delete ' + name + '?')) return;
 
-  const { error } = await db.from('students')
-    .delete()
-    .eq('id', id);
+async function loadStudents() {
+  const institutionId = document.getElementById('stInstitution').value;
+  const search = document.getElementById('studentSearch').value.trim();
+  const results = document.getElementById('studentResults');
 
-  if (error) {
-    alert('Delete Error: ' + error.message);
+  if (!institutionId) {
+    results.textContent = 'Please select institution.';
     return;
   }
 
-  alert('Student deleted successfully.');
+  results.textContent = 'Loading combined student fee list...';
+
+  try {
+    const { data: students, error } = await db.from('students')
+      .select('id, admission_no, full_name, father_name, mobile, address, roll_no, class_course_id, active')
+      .eq('institution_id', institutionId)
+      .eq('active', true)
+      .order('full_name');
+
+    if (error) throw error;
+
+    const ids = (students || []).map(s => s.id);
+
+    let balances = [];
+    if (ids.length) {
+      const { data, error: balanceError } = await db
+        .from('student_opening_balances')
+        .select('student_id,school_fee_total,school_fee_opening_received,school_fee_opening_due,bus_fee_total,bus_fee_opening_received,bus_fee_opening_due')
+        .eq('institution_id', institutionId)
+        .eq('session_id', document.getElementById('stSession').value)
+        .in('student_id', ids);
+
+      if (balanceError) throw balanceError;
+      balances = data || [];
+    }
+
+    const { data: classes, error: classError } = await db
+      .from('classes_courses')
+      .select('id,name')
+      .eq('institution_id', institutionId);
+
+    if (classError) throw classError;
+
+    const balanceMap = new Map(
+      balances.map(b => [b.student_id, b])
+    );
+
+    const classMap = new Map(
+      (classes || []).map(c => [c.id, c.name])
+    );
+
+    const money = value =>
+      Number(value || 0);
+
+    const fmt = value =>
+      '₹' + money(value).toLocaleString('en-IN');
+
+    let rows = (students || []).map(s => ({
+      ...s,
+      className: classMap.get(s.class_course_id) || '',
+      balance: balanceMap.get(s.id) || {}
+    }));
+
+    if (search) {
+      const term = search.toLowerCase();
+      rows = rows.filter(s =>
+        [s.full_name, s.admission_no, s.father_name, s.mobile, s.className]
+          .some(v => String(v || '').toLowerCase().includes(term))
+      );
+    }
+
+    const oldFilter = document.getElementById('combinedClassFilter')?.value || '';
+
+    results.innerHTML = '';
+
+    const heading = document.createElement('h3');
+    heading.textContent = 'Combined Student Fee List (' + rows.length + ')';
+    results.appendChild(heading);
+
+    // Class filter
+    const filter = document.createElement('select');
+    filter.id = 'combinedClassFilter';
+    filter.style.cssText = 'width:100%;padding:10px;margin:8px 0';
+
+    const allOption = document.createElement('option');
+    allOption.value = '';
+    allOption.textContent = 'All Classes';
+    filter.appendChild(allOption);
+
+    [...new Set((students || []).map(s =>
+      classMap.get(s.class_course_id) || ''
+    ).filter(Boolean))].sort().forEach(name => {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      filter.appendChild(option);
+    });
+
+    filter.value = oldFilter;
+    filter.onchange = () => renderTable();
+
+    results.appendChild(filter);
+
+    const summary = document.createElement('div');
+    summary.id = 'combinedFeeSummary';
+    summary.style.cssText = 'padding:12px;background:#eff6ff;border-radius:8px;margin:10px 0';
+    results.appendChild(summary);
+
+    const tableWrap = document.createElement('div');
+    tableWrap.style.cssText = 'overflow-x:auto;width:100%;';
+    results.appendChild(tableWrap);
+
+    function renderTable() {
+      const selectedClass = filter.value;
+      const visibleRows = rows.filter(s =>
+        !selectedClass || s.className === selectedClass
+      );
+
+      let schoolTotal = 0;
+      let schoolReceived = 0;
+      let schoolDue = 0;
+      let busTotal = 0;
+      let busReceived = 0;
+      let busDue = 0;
+
+      visibleRows.forEach(s => {
+        const b = s.balance;
+        schoolTotal += money(b.school_fee_total);
+        schoolReceived += money(b.school_fee_opening_received);
+        schoolDue += money(b.school_fee_opening_due);
+        busTotal += money(b.bus_fee_total);
+        busReceived += money(b.bus_fee_opening_received);
+        busDue += money(b.bus_fee_opening_due);
+      });
+
+      summary.innerHTML = '';
+      [
+        'Students: ' + visibleRows.length,
+        'School Fee: ' + fmt(schoolTotal),
+        'Opening Received: ' + fmt(schoolReceived),
+        'Opening Due: ' + fmt(schoolDue),
+        'Bus Fee: ' + fmt(busTotal),
+        'Bus Received: ' + fmt(busReceived),
+        'Bus Due: ' + fmt(busDue)
+      ].forEach(text => {
+        const p = document.createElement('p');
+        p.style.margin = '5px 0';
+        p.textContent = text;
+        summary.appendChild(p);
+      });
+
+      tableWrap.innerHTML = '';
+
+      const table = document.createElement('table');
+      table.style.cssText =
+        'border-collapse:collapse;width:100%;min-width:1150px;font-size:13px;background:white';
+
+      const headers = [
+        'Admission No.',
+        'Student Name',
+        'Father Name',
+        'Class',
+        'Mobile',
+        'School Fee',
+        'Received',
+        'Due',
+        'Bus Fee',
+        'Bus Received',
+        'Bus Due',
+        'Actions'
+      ];
+
+      const thead = document.createElement('thead');
+      const trHead = document.createElement('tr');
+
+      headers.forEach(h => {
+        const th = document.createElement('th');
+        th.textContent = h;
+        th.style.cssText =
+          'border:1px solid #ccc;padding:9px;background:#123b70;color:white';
+        trHead.appendChild(th);
+      });
+
+      thead.appendChild(trHead);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+
+      visibleRows.forEach(s => {
+        const b = s.balance;
+        const tr = document.createElement('tr');
+
+        const values = [
+          s.admission_no,
+          s.full_name,
+          s.father_name,
+          s.className,
+          s.mobile,
+          fmt(b.school_fee_total),
+          fmt(b.school_fee_opening_received),
+          fmt(b.school_fee_opening_due),
+          fmt(b.bus_fee_total),
+          fmt(b.bus_fee_opening_received),
+          fmt(b.bus_fee_opening_due)
+        ];
+
+        values.forEach(value => {
+          const td = document.createElement('td');
+          td.textContent = value || '';
+          td.style.cssText = 'border:1px solid #ddd;padding:8px';
+          tr.appendChild(td);
+        });
+
+        const actionCell = document.createElement('td');
+        actionCell.style.cssText = 'border:1px solid #ddd;padding:6px';
+
+        const view = document.createElement('button');
+        view.textContent = 'View';
+        view.onclick = () => viewStudent(s);
+
+        const edit = document.createElement('button');
+        edit.textContent = 'Edit';
+        edit.style.background = '#16834a';
+        edit.onclick = () => editStudent(s);
+
+        const del = document.createElement('button');
+        del.textContent = 'Delete';
+        del.style.background = '#c62828';
+        del.onclick = () => deleteStudent(s.id, s.full_name);
+
+        actionCell.append(view, edit, del);
+        tr.appendChild(actionCell);
+        tbody.appendChild(tr);
+      });
+
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+
+      if (!visibleRows.length) {
+        tableWrap.textContent = 'No students found.';
+      }
+    }
+
+    renderTable();
+
+  } catch (error) {
+    results.textContent = 'Loading Error: ' + error.message;
+  }
+}
+
+function viewStudent(s) {
+  const b = s.balance || {};
+
+  alert(
+    'Admission: ' + (s.admission_no || '') +
+    '\nName: ' + s.full_name +
+    '\nFather: ' + (s.father_name || '') +
+    '\nClass: ' + (s.className || '') +
+    '\nMobile: ' + (s.mobile || '') +
+    '\nSchool Fee: ₹' + (b.school_fee_total || 0) +
+    '\nOpening Received: ₹' + (b.school_fee_opening_received || 0) +
+    '\nOpening Due: ₹' + (b.school_fee_opening_due || 0) +
+    '\nBus Fee: ₹' + (b.bus_fee_total || 0) +
+    '\nBus Received: ₹' + (b.bus_fee_opening_received || 0) +
+    '\nBus Due: ₹' + (b.bus_fee_opening_due || 0)
+  );
+}
+
+async function editStudent(s) {
+  const name = prompt('Student Name:', s.full_name);
+  if (name === null) return;
+
+  const father = prompt('Father Name:', s.father_name || '');
+  if (father === null) return;
+
+  const mobile = prompt('Mobile:', s.mobile || '');
+  if (mobile === null) return;
+
+  const address = prompt('Address:', s.address || '');
+  if (address === null) return;
+
+  const roll = prompt('Roll Number:', s.roll_no || '');
+  if (roll === null) return;
+
+  if (!name.trim() || !father.trim()) {
+    alert('Student Name and Father Name are required.');
+    return;
+  }
+
+  const { error } = await db.from('students')
+    .update({
+      full_name: name.trim(),
+      father_name: father.trim(),
+      mobile: mobile.trim() || null,
+      address: address.trim() || null,
+      roll_no: roll.trim() || null
+    })
+    .eq('id', s.id);
+
+  if (error) {
+    alert('Update Error: ' + error.message);
+    return;
+  }
+
+  alert('Student updated successfully.');
   await loadStudents();
 }
-</script>
-<!-- Excel library -->
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+async function deleteStudent(id, name) {
+  if (!confirm(
+    'Are you sure you want to deactivate ' + name +
+    '? Student will disappear from active list, but fee records and receipts will remain safe.'
+  )) return;
+
+  const { error } = await db.from('students')
+    .update({ active: false })
+    .eq('id', id);
+
+  if (error) {
+    alert('Delete/Deactivate Error: ' + error.message);
+    return;
+  }
+
+  alert('Student deactivated successfully. Fee records have not been deleted.');
+  await loadStudents();
+}
 
 <script>
 (function setupFeeExcelImport() {
