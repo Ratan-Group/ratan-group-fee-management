@@ -2225,6 +2225,31 @@ alert(
 const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
 );
+        const [studentResult, headResult, allocationResult] =
+  await Promise.all([
+    db.from("students")
+      .select("id,admission_no,full_name")
+      .eq("institution_id", iid)
+      .in("id", studentIds),
+
+    db.from("fee_heads")
+      .select("id,name")
+      .eq("institution_id", iid)
+      .in("id", headIds),
+
+    db.from("payment_allocations")
+      .select("charge_id,amount")
+      .eq("institution_id", iid)
+      .in("charge_id", chargeIds)
+  ]);
+
+if (studentResult.error) throw studentResult.error;
+if (headResult.error) throw headResult.error;
+if (allocationResult.error) throw allocationResult.error;
+
+const studentMap = Object.fromEntries(
+  (studentResult.data || []).map(x => [x.id, x])
+);
         const headMap = Object.fromEntries(
           (headResult.data || []).map(x => [x.id, x.name])
         );
