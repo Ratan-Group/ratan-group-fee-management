@@ -2214,14 +2214,6 @@ const { data: openingBalances, error: openingError } = await db
 
 if (openingError) throw openingError;
 
-alert(
-  "Institution: " + iid +
-  "\nSession: " + sid +
-  "\nStudents: " + studentIds.length +
-  "\nOpening Records: " + (openingBalances || []).length +
-  "\nOpening Data: " + JSON.stringify(openingBalances)
-);
-
 const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
 );
@@ -2244,12 +2236,6 @@ const [studentResult, headResult, allocationResult] =
       .in("charge_id", chargeIds)
   ]);
 
-if (studentResult.error) throw studentResult.error;
-if (headResult.error) throw headResult.error;
-if (allocationResult.error) throw allocationResult.error;in("charge_id", chargeIds)
-  ]);
-
-
 const studentMap = Object.fromEntries(
   (studentResult.data || []).map(x => [x.id, x])
 );
@@ -2263,16 +2249,6 @@ const studentMap = Object.fromEntries(
         });
 
         let total = 0, paid = 0, balance = 0;
-const openingStudentIds = new Set(
-  (openingBalances || []).map(x => x.student_id)
-);
-
-alert(
-  "Opening Records: " + (openingBalances || []).length +
-  "\nStudent IDs: " + studentIds.length +
-  "\nOpening Student Found: " +
-  openingStudentIds.has("4aff1166-cf3b-4911-a56e-056b046072ca")
-);
         const rows = charges.map((c, i) => {
   const student = studentMap[c.student_id] || {};
   const opening = openingMap[c.student_id] || {};
