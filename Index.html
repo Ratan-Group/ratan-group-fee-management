@@ -2235,7 +2235,16 @@ const openingMap = Object.fromEntries(
         });
 
         let total = 0, paid = 0, balance = 0;
+const openingStudentIds = new Set(
+  (openingBalances || []).map(x => x.student_id)
+);
 
+alert(
+  "Opening Records: " + (openingBalances || []).length +
+  "\nStudent IDs: " + studentIds.length +
+  "\nOpening Student Found: " +
+  openingStudentIds.has("4aff1166-cf3b-4911-a56e-056b046072ca")
+);
         const rows = charges.map((c, i) => {
   const student = studentMap[c.student_id] || {};
   const opening = openingMap[c.student_id] || {};
