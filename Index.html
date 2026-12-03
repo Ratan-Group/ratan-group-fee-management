@@ -2204,7 +2204,18 @@ async function deleteStudent(id, name) {
         const studentIds = [...new Set(charges.map(x => x.student_id))];
         const headIds = [...new Set(charges.map(x => x.fee_head_id))];
         const chargeIds = charges.map(x => x.id);
+const { data: openingBalances, error: openingError } = await db
+  .from("student_opening_balances")
+  .select("student_id,school_fee_total,school_fee_opening_received,school_fee_opening_due")
+  .eq("institution_id", iid)
+  .eq("session_id", sid)
+  .in("student_id", studentIds);
 
+if (openingError) throw openingError;
+
+const openingMap = Object.fromEntries(
+  (openingBalances || []).map(x => [x.student_id, x])
+);
         const [studentResult, headResult, allocationResult] = await Promise.all([
           db.from("students")
             .select("id,admission_no,full_name")
