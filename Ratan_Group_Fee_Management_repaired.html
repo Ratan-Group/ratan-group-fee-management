@@ -1,0 +1,5437 @@
+jix
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ratan Group Fee Management</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f1f5f9;margin:0;color:#172554}
+header{background:#123b70;color:white;padding:22px;text-align:center}
+main{max-width:650px;margin:30px auto;padding:15px}
+.card{background:white;padding:22px;border-radius:12px;box-shadow:0 2px 12px #0001;margin-bottom:18px}
+input,button{box-sizing:border-box;width:100%;padding:13px;margin:8px 0;border-radius:7px;border:1px solid #cbd5e1;font-size:16px}
+button{background:#1765b1;color:white;border:0;font-weight:bold}
+button.secondary{background:#475569}
+.hidden{display:none}
+.item{padding:12px;background:#eff6ff;border-radius:8px;margin:8px 0}
+</style>
+</head>
+<body>
+<header>
+<h2>RATAN GROUP</h2>
+<p>School & College Fee Management System</p>
+</header>
+<main>
+<section id="login" class="card">
+<h3>Admin Login</h3>
+<input id="email" type="email" placeholder="Email Address">
+<input id="password" type="password" placeholder="Password">
+<button onclick="loginUser()">Login</button>
+<p id="message"></p>
+</section>
+
+<section id="dashboard" class="card hidden">
+<h2>Welcome to Dashboard</h2>
+<h3 id="userName"></h3>
+<p id="userRole"></p>
+<div id="institutionList"></div>
+  <div id="accountantDashboard" class="hidden">
+  <h3>Accountant Dashboard</h3>
+
+  <div class="item">
+    <h4>Today's Collection</h4>
+    <h2 id="accTodayCollection">Loading...</h2>
+  </div>
+
+  <div class="item">
+    <h4>This Month Collection</h4>
+    <h2 id="accMonthCollection">Loading...</h2>
+  </div>
+
+  <div class="item">
+    <h4>Total Receipts</h4>
+    <h2 id="accReceiptCount">Loading...</h2>
+  </div>
+
+  <div class="item">
+    <h4>Outstanding Fees</h4>
+    <h2 id="accOutstanding">Loading...</h2>
+  </div>
+
+  <div id="accDashboardMessage"></div>
+  </div>
+<button class="secondary" onclick="logoutUser()">Logout</button>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://foycurwdcudglaoeggcx.supabase.co";
+const SUPABASE_KEY = "sb_publishable_APIOXMjD-OLDgI9pHmHwbw_Yo_1qXUn";
+
+var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+window.db = db;
+async function loginUser(){
+  const email=document.getElementById("email").value.trim();
+  const password=document.getElementById("password").value;
+  const msg=document.getElementById("message");
+  msg.textContent="Logging in...";
+
+  const {data,error}=await db.auth.signInWithPassword({email,password});
+  if(error){msg.textContent="Login Error: "+error.message;return;}
+  await loadDashboard(data.user.id);
+}
+
+async function loadDashboard(userId){
+  const {data:profile,error}=await db
+    .from("user_profiles")
+    .select("full_name,role,institution_id")
+    .eq("user_id",userId)
+    .single();
+
+  if(error){
+    document.getElementById("message").textContent=error.message;
+    return;
+  }
+
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("dashboard").classList.remove("hidden");
+  document.getElementById("userName").textContent=profile.full_name;
+  document.getElementById("userRole").textContent="Role: "+profile.role;
+
+  const list=document.getElementById("institutionList");
+
+  if(profile.role==="super_admin"){
+    const {data:institutions,error:instError}=await db
+      .from("institutions").select("name,code").order("name");
+    if(instError){list.textContent=instError.message;return;}
+    list.innerHTML="<h3>All Institutions</h3>";
+    institutions.forEach(item=>{
+      const div=document.createElement("div");
+      div.className="item";
+      div.textContent=item.name+" ("+item.code+")";
+      list.appendChild(div);
+    });
+  } else {
+    const {data:institution,error:instError}=await db
+      .from("institutions").select("name,code")
+      .eq("id",profile.institution_id).single();
+    list.textContent=instError ? instError.message :
+      "Institution: "+institution.name+" ("+institution.code+")";
+   if (profile.role === "accountant") {
+    document.getElementById("accountantDashboard")
+      .classList.remove("hidden");
+
+    await loadAccountantDashboard(profile.institution_id);
+    }
+  }
+}
+async function logoutUser(){
+  await db.auth.signOut();
+  location.reload();
+}
+
+db.auth.getSession().then(({data})=>{
+  if(data.session) loadDashboard(data.session.user.id);
+});
+</script>
+<!-- STUDENT MANAGEMENT -->
+<div id="studentManagement" style="display:none; padding:20px; background:#f5f7fb; border-radius:10px; margin-top:20px;">
+  <h2>Student Management</h2>
+
+  <button onclick="showStudentForm()">+ Add Student</button>
+  <button onclick="loadStudents()">Student List</button>
+
+  <div id="studentMessage" style="margin:12px 0;"></div>
+
+  <div id="studentForm" style="display:none; background:white; padding:15px; margin-top:15px; border-radius:8px;">
+    <h3>New Student Admission</h3>
+
+    <label>Institution</label>
+    <select id="stInstitution" style="width:100%;padding:10px;margin:6px 0;"></select>
+
+    <label>Academic Session</label>
+    <select id="stSession" style="width:100%;padding:10px;margin:6px 0;"></select>
+
+    <label>Class / Course</label>
+    <select id="stClass" style="width:100%;padding:10px;margin:6px 0;"></select>
+
+    <input id="stAdmission" placeholder="Admission Number" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stName" placeholder="Student Full Name" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stFather" placeholder="Father Name" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stMother" placeholder="Mother Name" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stMobile" placeholder="Mobile Number" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stGuardian" placeholder="Guardian Mobile" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stDOB" type="date" style="width:100%;padding:10px;margin:6px 0;">
+    <select id="stGender" style="width:100%;padding:10px;margin:6px 0;">
+      <option value="">Select Gender</option>
+      <option>Male</option>
+      <option>Female</option>
+      <option>Other</option>
+    </select>
+    <input id="stRoll" placeholder="Roll Number" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stMedium" placeholder="Medium (Hindi / English)" style="width:100%;padding:10px;margin:6px 0;">
+    <textarea id="stAddress" placeholder="Full Address" style="width:100%;padding:10px;margin:6px 0;"></textarea>
+    <label><input type="checkbox" id="stTransport"> Transport Required</label>
+    <input id="stBus" placeholder="Bus Route" style="width:100%;padding:10px;margin:6px 0;">
+    <input id="stPrevious" placeholder="Previous School" style="width:100%;padding:10px;margin:6px 0;">
+
+    <button onclick="saveStudent()">Save Student</button>
+  </div>
+
+
+<div style="margin-top:15px;">
+  <input
+    type="text"
+    id="studentSearch"
+    placeholder="Search by Name, Admission No. or Mobile"
+    oninput="loadStudents()"
+    style="width:100%;padding:12px;margin-bottom:12px;"
+  >
+</div>
+<div id="studentResults"></div>
+</div>
+  
+
+
+<script>
+let studentInitialized = false;
+
+async function initStudentManagement() {
+  const msg = document.getElementById('studentMessage');
+  msg.textContent = 'Loading...';
+
+  const { data: authData, error: authError } = await db.auth.getUser();
+  if (authError || !authData.user) {
+    msg.textContent = 'Please login again.';
+    return;
+  }
+
+  const { data: profile, error } = await db
+    .from('user_profiles')
+    .select('institution_id, role')
+    .eq('user_id', authData.user.id)
+    .single();
+
+  if (error) {
+    msg.textContent = 'Profile error: ' + error.message;
+    return;
+  }
+
+  window.studentProfile = profile;
+
+  const { data: institutions, error: instError } = await db
+    .from('institutions')
+    .select('*')
+    .order('name');
+
+  if (instError) {
+    msg.textContent = 'Institution error: ' + instError.message;
+    return;
+  }
+
+  const instSelect = document.getElementById('stInstitution');
+  instSelect.innerHTML = '<option value="">Select Institution</option>';
+
+  const isSuperAdmin = String(profile.role || '')
+    .toLowerCase().includes('super');
+
+  (institutions || []).forEach(item => {
+    if (!isSuperAdmin && item.id !== profile.institution_id) return;
+
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.name || item.institution_name || item.code || item.id;
+    instSelect.appendChild(option);
+  });
+
+  if (!isSuperAdmin) {
+    instSelect.value = profile.institution_id;
+    instSelect.disabled = true;
+  } else {
+    instSelect.disabled = false;
+  }
+
+  studentInitialized = true;
+  msg.textContent = 'Institution loaded successfully.';
+  if (instSelect.value) await loadStudentSessions();
+}
+
+async function loadStudentSessions() {
+  const institutionId = document.getElementById('stInstitution').value;
+  const sessionSelect = document.getElementById('stSession');
+  const classSelect = document.getElementById('stClass');
+
+  sessionSelect.innerHTML = '<option value="">Select Session</option>';
+  classSelect.innerHTML = '<option value="">Select Class / Course</option>';
+
+  if (!institutionId) return;
+
+  const { data, error } = await db
+    .from('academic_sessions')
+    .select('id, session_name')
+    .eq('institution_id', institutionId)
+    .order('session_name');
+
+  if (error) {
+    document.getElementById('studentMessage').textContent = error.message;
+    return;
+  }
+
+  (data || []).forEach(item => {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.session_name;
+    sessionSelect.appendChild(option);
+  });
+
+  await loadStudentClasses();
+}
+
+async function loadStudentClasses() {
+  const institutionId = document.getElementById('stInstitution').value;
+  const classSelect = document.getElementById('stClass');
+
+  classSelect.innerHTML = '<option value="">Select Class / Course</option>';
+  if (!institutionId) return;
+
+  const { data, error } = await db
+    .from('classes_courses')
+    .select('id, name')
+    .eq('institution_id', institutionId)
+    .order('name');
+
+  if (error) {
+    document.getElementById('studentMessage').textContent = error.message;
+    return;
+  }
+
+  (data || []).forEach(item => {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.name;
+    classSelect.appendChild(option);
+  });
+}
+
+async function showStudentManagement() {
+  document.getElementById('studentManagement').style.display = 'block';
+  document.getElementById('studentForm').style.display = 'none';
+  document.getElementById('studentResults').innerHTML = '';
+
+  await initStudentManagement();
+}
+
+async function showStudentForm() {
+  document.getElementById('studentForm').style.display = 'block';
+  document.getElementById('studentResults').innerHTML = '';
+  if (!studentInitialized) await initStudentManagement();
+}
+
+async function saveStudent() {
+  const msg = document.getElementById('studentMessage');
+  msg.textContent = 'Saving student...';
+
+  const student = {
+    institution_id: document.getElementById('stInstitution').value,
+    session_id: document.getElementById('stSession').value,
+    class_course_id: document.getElementById('stClass').value,
+    admission_no: document.getElementById('stAdmission').value.trim(),
+    full_name: document.getElementById('stName').value.trim(),
+    father_name: document.getElementById('stFather').value.trim(),
+    mother_name: document.getElementById('stMother').value.trim() || null,
+    mobile: document.getElementById('stMobile').value.trim(),
+    guardian_mobile: document.getElementById('stGuardian').value.trim() || null,
+    date_of_birth: document.getElementById('stDOB').value || null,
+    gender: document.getElementById('stGender').value || null,
+    roll_no: document.getElementById('stRoll').value.trim() || null,
+    medium: document.getElementById('stMedium').value.trim() || null,
+    address: document.getElementById('stAddress').value.trim(),
+    transport_required: document.getElementById('stTransport').checked,
+    bus_route: document.getElementById('stBus').value.trim() || null,
+    previous_school: document.getElementById('stPrevious').value.trim() || null,
+    admission_date: new Date().toISOString().slice(0, 10),
+    active: true
+  };
+
+  if (!student.institution_id || !student.session_id ||
+      !student.class_course_id || !student.admission_no ||
+      !student.full_name || !student.father_name || !student.mobile) {
+    msg.textContent = 'Please fill all required fields.';
+    return;
+  }
+
+  const { error } = await db.from('students').insert(student);
+
+  if (error) {
+    msg.textContent = 'Save error: ' + error.message;
+    return;
+  }
+
+  msg.textContent = 'Student saved successfully!';
+
+  [
+    'stAdmission', 'stName', 'stFather', 'stMother',
+    'stMobile', 'stGuardian', 'stDOB', 'stRoll',
+    'stMedium', 'stAddress', 'stBus', 'stPrevious'
+  ].forEach(id => document.getElementById(id).value = '');
+
+  document.getElementById('stGender').value = '';
+  document.getElementById('stTransport').checked = false;
+
+  await loadStudents();
+}
+
+document.getElementById('stInstitution')
+  .addEventListener('change', loadStudentSessions);
+
+document.getElementById('stSession')
+  .addEventListener('change', loadStudentClasses);
+
+// Add Student Management button to existing dashboard
+const institutionList = document.getElementById('institutionList');
+
+if (institutionList) {
+  const btn = document.createElement('button');
+  btn.textContent = 'Student Management';
+  btn.style.margin = '12px 0';
+  btn.onclick = showStudentManagement;
+  institutionList.insertAdjacentElement('afterend', btn);
+}
+</script>
+
+
+<script>
+async function loadStudents() {
+  const institutionId = document.getElementById('stInstitution').value;
+  const search = document.getElementById('studentSearch').value.trim();
+  const results = document.getElementById('studentResults');
+
+  if (!institutionId) {
+    results.textContent = 'Please select institution.';
+    return;
+  }
+
+  let query = db.from('students')
+    .select('id, admission_no, full_name, father_name, mobile, address, roll_no')
+    .eq('institution_id', institutionId)
+    .order('full_name');
+
+  if (search) {
+    query = query.or(
+      'full_name.ilike.%' + search + '%,admission_no.ilike.%' +
+      search + '%,mobile.ilike.%' + search + '%'
+    );
+  }
+
+  const { data, error } = await query;
+  results.innerHTML = '';
+
+  if (error) {
+    results.textContent = 'Error: ' + error.message;
+    return;
+  }
+
+  const heading = document.createElement('h3');
+  heading.textContent = 'Student List (' + data.length + ')';
+  results.appendChild(heading);
+
+  data.forEach(student => {
+    const card = document.createElement('div');
+    card.style.cssText =
+      'background:white;padding:12px;margin:10px 0;border-radius:8px;border:1px solid #ddd;';
+
+    const info = document.createElement('p');
+    info.textContent =
+      student.admission_no + ' | ' + student.full_name +
+      ' | Father: ' + student.father_name +
+      ' | Mobile: ' + student.mobile;
+
+    const view = document.createElement('button');
+    view.textContent = 'View';
+    view.onclick = () => viewStudent(student);
+
+    const edit = document.createElement('button');
+    edit.textContent = 'Edit';
+    edit.style.marginLeft = '6px';
+    edit.onclick = () => editStudent(student);
+
+    const del = document.createElement('button');
+    del.textContent = 'Delete';
+    del.style.marginLeft = '6px';
+    del.onclick = () => deleteStudent(student.id, student.full_name);
+
+    card.append(info, view, edit, del);
+    results.appendChild(card);
+  });
+
+  if (data.length === 0) {
+    results.append('No students found.');
+  }
+}
+
+function viewStudent(s) {
+  alert(
+    'Admission: ' + s.admission_no +
+    '\nName: ' + s.full_name +
+    '\nFather: ' + s.father_name +
+    '\nMobile: ' + s.mobile +
+    '\nRoll No: ' + (s.roll_no || '') +
+    '\nAddress: ' + (s.address || '')
+  );
+}
+
+async function editStudent(s) {
+  const name = prompt('Student Name:', s.full_name);
+  if (name === null) return;
+
+  const father = prompt('Father Name:', s.father_name);
+  if (father === null) return;
+
+  const mobile = prompt('Mobile:', s.mobile);
+  if (mobile === null) return;
+
+  if (!name.trim() || !father.trim() || !mobile.trim()) {
+    alert('Name, Father Name and Mobile are required.');
+    return;
+  }
+
+  const { error } = await db.from('students')
+    .update({
+      full_name: name.trim(),
+      father_name: father.trim(),
+      mobile: mobile.trim()
+    })
+    .eq('id', s.id);
+
+  if (error) {
+    alert('Update Error: ' + error.message);
+    return;
+  }
+
+  alert('Student updated successfully.');
+  await loadStudents();
+}
+
+async function deleteStudent(id, name) {
+  if (!confirm('Are you sure you want to delete ' + name + '?')) return;
+
+  const { error } = await db.from('students')
+    .delete()
+    .eq('id', id);
+
+  if (error) {
+    alert('Delete Error: ' + error.message);
+    return;
+  }
+
+  alert('Student deleted successfully.');
+  await loadStudents();
+}
+</script>
+<!-- Excel library -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+<script>
+(function setupFeeExcelImport() {
+  const root = document.getElementById('studentManagement');
+
+  if (!root || document.getElementById('feeExcelImportPanel')) return;
+
+  const panel = document.createElement('div');
+  panel.id = 'feeExcelImportPanel';
+  panel.style.cssText =
+    'background:white;padding:16px;margin-top:20px;border:1px solid #ddd;border-radius:10px;';
+
+  panel.innerHTML = `
+    <hr>
+    <h3>Fee Structure - Excel Import</h3>
+    <p>Select Institution and Academic Session, then upload your Excel file.</p>
+
+    <label>Institution</label>
+    <select id="feeImportInstitution"
+      style="width:100%;padding:10px;margin:6px 0;">
+      <option value="">Load Institutions first</option>
+    </select>
+
+    <label>Academic Session</label>
+    <select id="feeImportSession"
+      style="width:100%;padding:10px;margin:6px 0;">
+      <option value="">Select Session</option>
+    </select>
+
+    <button type="button" id="feeLoadOptions"
+      style="margin:8px 0;padding:10px;">
+      Load Institutions & Sessions
+    </button>
+
+    <hr>
+
+    <label>Select Excel File (.xlsx)</label>
+    <input type="file" id="feeExcelFile"
+      accept=".xlsx,.xls"
+      style="display:block;width:100%;margin:12px 0;">
+
+    <button type="button" id="feePreviewButton"
+      style="padding:10px;" disabled>
+      Preview Excel
+    </button>
+
+    <button type="button" id="feeImportButton"
+      style="padding:10px;margin-left:5px;display:none;">
+      Import Valid Rows
+    </button>
+
+    <p id="feeImportStatus"></p>
+    <div id="feeImportPreview"></div>
+  `;
+
+  root.appendChild(panel);
+
+  let pendingFeeRows = [];
+  let pendingContext = null;
+
+  const get = id => document.getElementById(id);
+  const normalize = value =>
+    String(value == null ? '' : value).trim().replace(/\s+/g, ' ').toLowerCase();
+
+  function status(message) {
+    get('feeImportStatus').textContent = message;
+  }
+
+  async function loadFeeImportOptions() {
+    status('Loading institutions...');
+
+    const { data: authData, error: authError } = await db.auth.getUser();
+
+    if (authError || !authData.user) {
+      status('Please login again.');
+      return;
+    }
+
+    const { data: profile, error: profileError } = await db
+      .from('user_profiles')
+      .select('institution_id, role')
+      .eq('user_id', authData.user.id)
+      .single();
+
+    if (profileError) {
+      status('Profile error: ' + profileError.message);
+      return;
+    }
+
+    const isSuperAdmin =
+      String(profile.role || '').toLowerCase().includes('super');
+
+    let institutionQuery = db
+      .from('institutions')
+      .select('id, name')
+      .order('name');
+
+    if (!isSuperAdmin) {
+      institutionQuery = institutionQuery.eq('id', profile.institution_id);
+    }
+
+    const { data: institutions, error: institutionError } =
+      await institutionQuery;
+
+    if (institutionError) {
+      status('Institution error: ' + institutionError.message);
+      return;
+    }
+
+    const instSelect = get('feeImportInstitution');
+    instSelect.innerHTML = '<option value="">Select Institution</option>';
+
+    (institutions || []).forEach(item => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name;
+      instSelect.appendChild(option);
+    });
+
+    if (!isSuperAdmin) {
+      instSelect.value = profile.institution_id;
+      instSelect.disabled = true;
+    } else {
+      instSelect.disabled = false;
+    }
+
+    if (instSelect.value) {
+      await loadFeeImportSessions();
+    } else {
+      get('feeImportSession').innerHTML =
+        '<option value="">Select Institution first</option>';
+      status('Please select an institution.');
+    }
+  }
+
+  async function loadFeeImportSessions() {
+    const institutionId = get('feeImportInstitution').value;
+    const sessionSelect = get('feeImportSession');
+
+    sessionSelect.innerHTML = '<option value="">Loading...</option>';
+    get('feePreviewButton').disabled = true;
+
+    if (!institutionId) {
+      sessionSelect.innerHTML =
+        '<option value="">Select Institution first</option>';
+      return;
+    }
+
+    const { data, error } = await db
+      .from('academic_sessions')
+      .select('id, session_name, active')
+      .eq('institution_id', institutionId)
+      .order('session_name');
+
+    if (error) {
+      sessionSelect.innerHTML =
+        '<option value="">Session error</option>';
+      status('Session error: ' + error.message);
+      return;
+    }
+
+    sessionSelect.innerHTML = '<option value="">Select Session</option>';
+
+    (data || []).forEach(item => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.session_name;
+      sessionSelect.appendChild(option);
+    });
+
+    const activeSessions = (data || []).filter(item => item.active);
+
+    if (activeSessions.length === 1) {
+      sessionSelect.value = activeSessions[0].id;
+    }
+
+    get('feePreviewButton').disabled = !sessionSelect.value;
+    status('Institution and sessions loaded.');
+  }
+
+  async function previewFeeExcel() {
+    try {
+      if (typeof XLSX === 'undefined') {
+        status('Excel library load nahi hui. Page refresh karke dobara try karein.');
+        return;
+      }
+
+      const institutionId = get('feeImportInstitution').value;
+      const sessionId = get('feeImportSession').value;
+      const file = get('feeExcelFile').files[0];
+
+      if (!institutionId || !sessionId) {
+        status('Please select Institution and Academic Session.');
+        return;
+      }
+
+      if (!file) {
+        status('Please select Excel file.');
+        return;
+      }
+
+      status('Reading Excel file...');
+
+      const workbook = XLSX.read(await file.arrayBuffer());
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+
+      if (!sheet) {
+        status('Excel sheet not found.');
+        return;
+      }
+
+      const excelRows = XLSX.utils.sheet_to_json(sheet, {
+        defval: '',
+        raw: false
+      });
+
+      if (!excelRows.length) {
+        status('Excel file has no data.');
+        return;
+      }
+
+      const requiredHeaders = [
+        'Class / Course',
+        'Fee Head',
+        'Frequency',
+        'Amount (₹)',
+        'Academic Session'
+      ];
+
+      const missingHeaders = requiredHeaders.filter(
+        header => !Object.prototype.hasOwnProperty.call(excelRows[0], header)
+      );
+
+      if (missingHeaders.length) {
+        status('Wrong Excel format. Missing columns: ' + missingHeaders.join(', '));
+        return;
+      }
+
+      const [{ data: classes, error: classError },
+             { data: feeHeads, error: feeError }] = await Promise.all([
+        db.from('classes_courses')
+          .select('id, name')
+          .eq('institution_id', institutionId),
+
+        db.from('fee_heads')
+          .select('id, name')
+          .eq('institution_id', institutionId)
+      ]);
+
+      if (classError || feeError) {
+        status('Database error: ' +
+          (classError ? classError.message : feeError.message));
+        return;
+      }
+
+      const classMap = new Map(
+        (classes || []).map(item => [normalize(item.name), item.id])
+      );
+
+      const feeHeadMap = new Map(
+        (feeHeads || []).map(item => [normalize(item.name), item.id])
+      );
+
+      const sessionOption = get('feeImportSession')
+        .selectedOptions[0];
+
+      const selectedSessionName = sessionOption.textContent.trim();
+
+      const frequencyMap = {
+        'monthly': 'Monthly',
+        'quarterly': 'Quarterly',
+        'half yearly': 'Half Yearly',
+        'annual': 'Annual',
+        'one time': 'One Time'
+      };
+
+      const validRows = [];
+      const issues = [];
+      const duplicateKeys = new Set();
+      let blankAmountRows = 0;
+
+      excelRows.forEach((row, index) => {
+        const rowNumber = index + 2;
+        const amountRaw = String(row['Amount (₹)'] || '').trim();
+
+        if (!amountRaw) {
+          blankAmountRows++;
+          return;
+        }
+
+        const className = String(row['Class / Course'] || '').trim();
+        const feeHeadName = String(row['Fee Head'] || '').trim();
+        const frequencyInput = normalize(row['Frequency']);
+        const sessionName = String(row['Academic Session'] || '').trim();
+
+        const amountText = amountRaw.replace(/[₹,\s]/g, '');
+        const amount = Number(amountText);
+
+        if (!className || !feeHeadName || !frequencyInput) {
+          issues.push('Row ' + rowNumber + ': Class, Fee Head or Frequency missing.');
+          return;
+        }
+
+        if (!Number.isFinite(amount) || amount < 0) {
+          issues.push('Row ' + rowNumber + ': Invalid Amount.');
+          return;
+        }
+
+        if (sessionName &&
+            normalize(sessionName) !== normalize(selectedSessionName)) {
+          issues.push('Row ' + rowNumber + ': Academic Session does not match.');
+          return;
+        }
+
+        const classId = classMap.get(normalize(className));
+        if (!classId) {
+          issues.push('Row ' + rowNumber + ': Class not found - ' + className);
+          return;
+        }
+
+        const feeHeadId = feeHeadMap.get(normalize(feeHeadName));
+        if (!feeHeadId) {
+          issues.push('Row ' + rowNumber + ': Fee Head not found - ' + feeHeadName);
+          return;
+        }
+
+        const frequency = frequencyMap[frequencyInput];
+        if (!frequency) {
+          issues.push('Row ' + rowNumber + ': Invalid Frequency.');
+          return;
+        }
+
+        const key = classId + '|' + feeHeadId + '|' + frequency;
+
+        if (duplicateKeys.has(key)) {
+          issues.push('Row ' + rowNumber + ': Duplicate Class/Fee Head/Frequency.');
+          return;
+        }
+
+        duplicateKeys.add(key);
+
+        validRows.push({
+          institution_id: institutionId,
+          session_id: sessionId,
+          class_course_id: classId,
+          fee_head_id: feeHeadId,
+          amount: amount,
+          frequency: frequency,
+          className: className,
+          feeHeadName: feeHeadName
+        });
+      });
+
+      pendingFeeRows = validRows;
+      pendingContext = { institutionId, sessionId };
+
+      const preview = get('feeImportPreview');
+      preview.innerHTML = '';
+
+      const summary = document.createElement('p');
+      summary.textContent =
+        'Valid rows: ' + validRows.length +
+        ' | Blank rows skipped: ' + blankAmountRows +
+        ' | Errors: ' + issues.length;
+      preview.appendChild(summary);
+
+      if (validRows.length) {
+        const table = document.createElement('table');
+        table.style.cssText =
+          'width:100%;border-collapse:collapse;font-size:13px;';
+
+        const headerRow = document.createElement('tr');
+
+        ['Class', 'Fee Head', 'Frequency', 'Amount'].forEach(label => {
+          const th = document.createElement('th');
+          th.textContent = label;
+          th.style.cssText = 'border:1px solid #ccc;padding:7px;';
+          headerRow.appendChild(th);
+        });
+
+        table.appendChild(headerRow);
+
+        validRows.slice(0, 15).forEach(item => {
+          const tr = document.createElement('tr');
+
+          [
+            item.className,
+            item.feeHeadName,
+            item.frequency,
+            '₹' + item.amount
+          ].forEach(value => {
+            const td = document.createElement('td');
+            td.textContent = value;
+            td.style.cssText = 'border:1px solid #ccc;padding:7px;';
+            tr.appendChild(td);
+          });
+
+          table.appendChild(tr);
+        });
+
+        preview.appendChild(table);
+
+        if (validRows.length > 15) {
+          const more = document.createElement('p');
+          more.textContent = 'Showing first 15 rows. Total valid rows: ' +
+            validRows.length;
+          preview.appendChild(more);
+        }
+      }
+
+      if (issues.length) {
+        const issueHeading = document.createElement('h4');
+        issueHeading.textContent = 'Please check these rows:';
+        preview.appendChild(issueHeading);
+
+        const list = document.createElement('ul');
+
+        issues.slice(0, 20).forEach(issue => {
+          const li = document.createElement('li');
+          li.textContent = issue;
+          list.appendChild(li);
+        });
+
+        preview.appendChild(list);
+      }
+
+      get('feeImportButton').style.display =
+        validRows.length ? 'inline-block' : 'none';
+
+      status('Preview ready. Check the rows before importing.');
+
+    } catch (error) {
+      status('Preview error: ' + error.message);
+    }
+  }
+
+  async function importFeePlans() {
+        const { data: profile, error: profileError } = await db
+      .from('user_profiles')
+      .select('role, active')
+      .eq('user_id', (await db.auth.getUser()).data.user.id)
+      .single();
+
+    if (profileError || !profile || !profile.active ||
+        !['super_admin', 'institution_admin'].includes(profile.role)) {
+      status('Access denied! Only Institution Admin or Super Admin can import Fee Plans.');
+      return;
+    }
+    if (!pendingFeeRows.length || !pendingContext) {
+      status('Please preview the Excel file first.');
+      return;
+    }
+
+    if (get('feeImportInstitution').value !== pendingContext.institutionId ||
+        get('feeImportSession').value !== pendingContext.sessionId) {
+      status('Institution or Session changed. Please Preview Excel again.');
+      return;
+    }
+
+    if (!confirm(
+      'Import ' + pendingFeeRows.length +
+      ' valid Fee Structure rows? Existing matching plans will be updated.'
+    )) return;
+
+    const importButton = get('feeImportButton');
+    importButton.disabled = true;
+    status('Importing Fee Structure...');
+
+    let updatedCount = 0;
+    let insertedCount = 0;
+
+    try {
+      const { data: existing, error: existingError } = await db
+        .from('fee_plans')
+        .select('id, class_course_id, fee_head_id, frequency')
+        .eq('institution_id', pendingContext.institutionId)
+        .eq('session_id', pendingContext.sessionId);
+
+      if (existingError) {
+        throw new Error(existingError.message);
+      }
+
+      const keyFor = item =>
+        item.class_course_id + '|' +
+        item.fee_head_id + '|' +
+        normalize(item.frequency);
+
+      const existingMap = new Map();
+
+      (existing || []).forEach(item => {
+        const key = keyFor(item);
+        if (!existingMap.has(key)) {
+          existingMap.set(key, item.id);
+        }
+      });
+
+      const toUpdate = [];
+      const toInsert = [];
+
+      pendingFeeRows.forEach(item => {
+        const key = keyFor(item);
+        const existingId = existingMap.get(key);
+
+        const record = {
+          institution_id: item.institution_id,
+          session_id: item.session_id,
+          class_course_id: item.class_course_id,
+          fee_head_id: item.fee_head_id,
+          amount: item.amount,
+          frequency: item.frequency
+        };
+
+        if (existingId) {
+          toUpdate.push({ id: existingId, amount: item.amount });
+        } else {
+          toInsert.push(record);
+        }
+      });
+
+      for (let i = 0; i < toUpdate.length; i += 10) {
+        const batch = toUpdate.slice(i, i + 10);
+
+        const results = await Promise.all(
+          batch.map(item =>
+            db.from('fee_plans')
+              .update({ amount: item.amount })
+              .eq('id', item.id)
+          )
+        );
+
+        const failed = results.find(result => result.error);
+
+        if (failed) throw new Error(failed.error.message);
+
+        updatedCount += batch.length;
+      }
+
+      for (let i = 0; i < toInsert.length; i += 50) {
+        const batch = toInsert.slice(i, i + 50);
+
+        const { error } = await db.from('fee_plans').insert(batch);
+
+        if (error) throw new Error(error.message);
+
+        insertedCount += batch.length;
+      }
+
+      status(
+        'Import successful! New plans: ' + insertedCount +
+        ', Updated plans: ' + updatedCount
+      );
+
+      pendingFeeRows = [];
+      pendingContext = null;
+      get('feeExcelFile').value = '';
+      get('feeImportButton').style.display = 'none';
+      get('feeImportPreview').innerHTML = '';
+
+    } catch (error) {
+      status(
+        'Import error: ' + error.message +
+        '. Some earlier rows may already have been saved; check Fee Plans before retrying.'
+      );
+    } finally {
+      importButton.disabled = false;
+    }
+  }
+
+  get('feeLoadOptions').addEventListener('click', loadFeeImportOptions);
+  get('feeImportInstitution').addEventListener('change', loadFeeImportSessions);
+
+  get('feeImportSession').addEventListener('change', () => {
+    get('feePreviewButton').disabled =
+      !get('feeImportSession').value;
+  });
+
+  get('feePreviewButton').addEventListener('click', previewFeeExcel);
+  get('feeImportButton').addEventListener('click', importFeePlans);
+
+})();
+            </script>
+            
+<script>
+(function () {
+  async function setupStudentFeeSettings() {
+    const root = document.getElementById("studentManagement");
+    if (!root) {
+      setTimeout(setupStudentFeeSettings, 500);
+      return;
+    }
+
+    if (document.getElementById("studentFeeSettingsPanel")) return;
+
+    root.insertAdjacentHTML("beforeend", `
+      <div style="margin-top:25px;padding:15px;border:1px solid #ccc;border-radius:10px">
+        <h3>Student Fee Settings</h3>
+        <button type="button" id="openStudentFeeSettings">
+          विद्यार्थी की फीस सेटिंग खोलें
+        </button>
+
+        <div id="studentFeeSettingsArea" style="display:none;margin-top:15px">
+          <label>Institution</label>
+          <select id="sfsInstitution" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Academic Session</label>
+          <select id="sfsSession" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Student</label>
+          <select id="sfsStudent" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Fee Head</label>
+          <select id="sfsFeeHead" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Payment Frequency</label>
+          <select id="sfsFrequency" style="width:100%;padding:10px;margin:5px 0">
+            <option value="Monthly">Monthly</option>
+            <option value="Quarterly">Quarterly</option>
+            <option value="Half Yearly">Half Yearly</option>
+            <option value="Annual">Annual</option>
+            <option value="One Time">One Time</option>
+          </select>
+
+          <button type="button" id="saveStudentFeeSetting">
+            Save Fee Setting
+          </button>
+
+          <p id="sfsMessage"></p>
+          <h4>Saved Fee Settings</h4>
+          <div id="sfsList"></div>
+        </div>
+      </div>
+    `);
+
+    const $ = id => document.getElementById(id);
+    const msg = (text, color = "black") => {
+      $("sfsMessage").textContent = text;
+      $("sfsMessage").style.color = color;
+    };
+
+    let allowedInstitutionIds = [];
+
+    $("openStudentFeeSettings").onclick = async () => {
+      $("studentFeeSettingsArea").style.display = "block";
+      await loadInstitutions();
+    };
+
+    $("sfsInstitution").onchange = loadSessions;
+    $("sfsSession").onchange = loadStudents;
+    $("sfsStudent").onchange = loadSavedSettings;
+
+    async function loadInstitutions() {
+      msg("Loading institutions...");
+      const { data: authData, error: authError } =
+        await db.auth.getUser();
+
+      if (authError || !authData.user) {
+        msg("Please login again.", "red");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await db
+        .from("user_profiles")
+        .select("role,institution_id")
+        .eq("user_id", authData.user.id)
+        .single();
+
+      if (profileError || !profile) {
+        msg("User profile nahi mila.", "red");
+        return;
+      }
+
+      let query = db.from("institutions").select("id,name").order("name");
+
+      if (!String(profile.role).toLowerCase().includes("super")) {
+        query = query.eq("id", profile.institution_id);
+      }
+
+      const { data, error } = await query;
+
+      if (error) {
+        msg("Institution load error: " + error.message, "red");
+        return;
+      }
+
+      allowedInstitutionIds = (data || []).map(x => x.id);
+      $("sfsInstitution").innerHTML = (data || [])
+        .map(x => `<option value="${x.id}">${x.name}</option>`)
+        .join("");
+
+      if (!data || !data.length) {
+        msg("Koi institution nahi mila.", "red");
+        return;
+      }
+
+      await loadSessions();
+    }
+
+    async function loadSessions() {
+      const institutionId = $("sfsInstitution").value;
+      if (!institutionId) return;
+
+      const { data, error } = await db
+        .from("academic_sessions")
+        .select("id,session_name")
+        .eq("institution_id", institutionId)
+        .order("session_name", { ascending: false });
+
+      if (error) {
+        msg("Session error: " + error.message, "red");
+        return;
+      }
+
+      $("sfsSession").innerHTML = (data || [])
+        .map(x => `<option value="${x.id}">${x.session_name}</option>`)
+        .join("");
+
+      await loadStudents();
+    }
+
+    async function loadStudents() {
+      const institutionId = $("sfsInstitution").value;
+      const sessionId = $("sfsSession").value;
+      if (!institutionId || !sessionId) return;
+
+      const { data, error } = await db
+        .from("students")
+        .select("id,admission_no,full_name")
+        .eq("institution_id", institutionId)
+        .eq("session_id", sessionId)
+        .eq("active", true)
+        .order("full_name");
+
+      if (error) {
+        msg("Student error: " + error.message, "red");
+        return;
+      }
+
+      $("sfsStudent").innerHTML =
+        '<option value="">Select Student</option>' +
+        (data || []).map(x =>
+          `<option value="${x.id}">${x.admission_no || ""} - ${x.full_name}</option>`
+        ).join("");
+
+      const { data: heads, error: headError } = await db
+        .from("fee_heads")
+        .select("id,name")
+        .eq("institution_id", institutionId)
+        .order("name");
+
+      if (headError) {
+        msg("Fee Head error: " + headError.message, "red");
+        return;
+      }
+
+      $("sfsFeeHead").innerHTML = (heads || [])
+        .map(x => `<option value="${x.id}">${x.name}</option>`)
+        .join("");
+
+      $("sfsList").innerHTML = "";
+      msg("Students and Fee Heads loaded.", "green");
+    }
+
+    async function loadSavedSettings() {
+      const studentId = $("sfsStudent").value;
+      const sessionId = $("sfsSession").value;
+      if (!studentId || !sessionId) {
+        $("sfsList").innerHTML = "";
+        return;
+      }
+
+      const { data, error } = await db
+        .from("student_fee_settings")
+        .select("id,frequency,active,fee_heads(name)")
+        .eq("student_id", studentId)
+        .eq("session_id", sessionId)
+        .order("created_at");
+
+      if (error) {
+        msg("Settings load error: " + error.message, "red");
+        return;
+      }
+
+      $("sfsList").innerHTML = (data || []).map(x =>
+        `<div style="padding:8px;border-bottom:1px solid #ddd">
+          ${x.fee_heads?.name || "Fee"} — ${x.frequency}
+          ${x.active ? " (Active)" : " (Inactive)"}
+        </div>`
+      ).join("") || "Abhi koi setting save nahi hai.";
+    }
+
+    $("saveStudentFeeSetting").onclick = async () => {
+      const institutionId = $("sfsInstitution").value;
+      const sessionId = $("sfsSession").value;
+      const studentId = $("sfsStudent").value;
+      const feeHeadId = $("sfsFeeHead").value;
+      const frequency = $("sfsFrequency").value;
+
+      if (!institutionId || !sessionId || !studentId || !feeHeadId) {
+        msg("Institution, Session, Student aur Fee Head select karein.", "red");
+        return;
+      }
+
+      if (!allowedInstitutionIds.includes(institutionId)) {
+        msg("Institution access allowed nahi hai.", "red");
+        return;
+      }
+
+      msg("Saving...");
+
+      const { error } = await db
+        .from("student_fee_settings")
+        .upsert({
+          institution_id: institutionId,
+          session_id: sessionId,
+          student_id: studentId,
+          fee_head_id: feeHeadId,
+          frequency: frequency,
+          active: true
+        }, {
+          onConflict: "student_id,session_id,fee_head_id"
+        });
+
+      if (error) {
+        msg("Save error: " + error.message, "red");
+        return;
+      }
+
+      msg("Fee Setting Successfully Saved!", "green");
+      await loadSavedSettings();
+    };
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupStudentFeeSettings);
+  } else {
+    setupStudentFeeSettings();
+  }
+})();
+</script>
+
+<script>
+(function () {
+  async function setupFeeGeneration() {
+    const root = document.getElementById("studentManagement");
+    if (!root) {
+      setTimeout(setupFeeGeneration, 500);
+      return;
+    }
+    if (document.getElementById("feeGenerationPanel")) return;
+
+    root.insertAdjacentHTML("beforeend", `
+      <div id="feeGenerationPanel" style="margin-top:25px;padding:15px;border:1px solid #ccc;border-radius:10px">
+        <h3>Fee Generation</h3>
+        <button type="button" id="fgOpen">Open Fee Generation</button>
+
+        <div id="fgArea" style="display:none;margin-top:15px">
+          <label>Institution</label>
+          <select id="fgInstitution" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Academic Session</label>
+          <select id="fgSession" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Generation Type</label>
+          <select id="fgType" style="width:100%;padding:10px;margin:5px 0">
+            <option value="individual">Individual Student</option>
+            <option value="bulk">Bulk Students</option>
+          </select>
+
+          <div id="fgStudentBox">
+            <label>Select Student</label>
+            <select id="fgStudent" style="width:100%;padding:10px;margin:5px 0"></select>
+          </div>
+
+          <div id="fgClassBox" style="display:none">
+            <label>Select Class (All Classes ke liye blank chhodein)</label>
+            <select id="fgClass" style="width:100%;padding:10px;margin:5px 0"></select>
+          </div>
+
+          <button type="button" id="fgGenerate" style="margin-top:10px">
+            Generate Fees
+          </button>
+
+          <p id="fgMessage"></p>
+          <div id="fgResults"></div>
+        </div>
+      </div>
+    `);
+
+    const $ = id => document.getElementById(id);
+    const msg = (s, color = "black") => {
+      $("fgMessage").textContent = s;
+      $("fgMessage").style.color = color;
+    };
+
+    $("fgOpen").onclick = async () => {
+      $("fgArea").style.display = "block";
+      await loadInstitutions();
+    };
+
+    $("fgInstitution").onchange = loadSessions;
+    $("fgSession").onchange = loadStudentsAndClasses;
+    $("fgType").onchange = () => {
+      const bulk = $("fgType").value === "bulk";
+      $("fgStudentBox").style.display = bulk ? "none" : "block";
+      $("fgClassBox").style.display = bulk ? "block" : "none";
+    };
+
+    async function loadInstitutions() {
+      msg("Loading...");
+      const { data: auth } = await db.auth.getUser();
+      if (!auth?.user) return msg("Please login again.", "red");
+
+      const { data: profile, error: pe } = await db
+        .from("user_profiles")
+        .select("role,institution_id")
+        .eq("user_id", auth.user.id)
+        .single();
+
+      if (pe || !profile) return msg("Profile error: " + (pe?.message || ""), "red");
+
+      let q = db.from("institutions").select("id,name").order("name");
+      if (!String(profile.role).toLowerCase().includes("super")) {
+        q = q.eq("id", profile.institution_id);
+      }
+
+      const { data, error } = await q;
+      if (error) return msg("Institution error: " + error.message, "red");
+
+      $("fgInstitution").innerHTML = (data || [])
+        .map(x => `<option value="${x.id}">${x.name}</option>`).join("");
+
+      if (!data?.length) return msg("Institution nahi mila.", "red");
+      await loadSessions();
+    }
+
+    async function loadSessions() {
+      const iid = $("fgInstitution").value;
+      const { data, error } = await db.from("academic_sessions")
+        .select("id,session_name,start_date,end_date")
+        .eq("institution_id", iid)
+        .order("start_date", { ascending: false });
+
+      if (error) return msg("Session error: " + error.message, "red");
+
+      $("fgSession").innerHTML = (data || []).map(x =>
+        `<option value="${x.id}" data-start="${x.start_date}" data-end="${x.end_date}">
+          ${x.session_name}
+        </option>`
+      ).join("");
+
+      await loadStudentsAndClasses();
+    }
+
+    async function loadStudentsAndClasses() {
+      const iid = $("fgInstitution").value;
+      const sid = $("fgSession").value;
+      if (!iid || !sid) return;
+
+      const { data: students, error: se } = await db.from("students")
+        .select("id,admission_no,full_name")
+        .eq("institution_id", iid)
+        .eq("session_id", sid)
+        .eq("active", true)
+        .order("full_name");
+
+      if (se) return msg("Student error: " + se.message, "red");
+
+      $("fgStudent").innerHTML = (students || []).map(s =>
+        `<option value="${s.id}">${s.admission_no || ""} - ${s.full_name}</option>`
+      ).join("");
+
+      const { data: classes, error: ce } = await db.from("classes_courses")
+        .select("id,name")
+        .eq("institution_id", iid)
+        .order("name");
+
+      if (ce) return msg("Class error: " + ce.message, "red");
+
+      $("fgClass").innerHTML = '<option value="">All Classes</option>' +
+        (classes || []).map(c =>
+          `<option value="${c.id}">${c.name}</option>`
+        ).join("");
+
+      msg("Students and Classes loaded.", "green");
+    }
+
+    function isoDate(d) {
+      return d.toISOString().slice(0, 10);
+    }
+
+    function addMonths(date, months) {
+      const d = new Date(date + "T00:00:00Z");
+      const day = d.getUTCDate();
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() + months);
+      const last = new Date(Date.UTC(
+        d.getUTCFullYear(), d.getUTCMonth() + 1, 0
+      )).getUTCDate();
+      d.setUTCDate(Math.min(day, last));
+      return d;
+    }
+
+    function makePeriods(start, end, frequency) {
+      const months = {
+        "Monthly": 1,
+        "Quarterly": 3,
+        "Half Yearly": 6,
+        "Annual": 12
+      };
+
+      if (frequency === "One Time") {
+        return [{ start, end, due: start }];
+      }
+
+      const step = months[frequency];
+      if (!step) return [];
+
+      const periods = [];
+      let cursor = new Date(start + "T00:00:00Z");
+
+      while (isoDate(cursor) <= end && periods.length < 24) {
+        const next = addMonths(isoDate(cursor), step);
+        const lastDay = new Date(next);
+        lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+
+        const periodEnd = isoDate(lastDay) > end ? end : isoDate(lastDay);
+        periods.push({
+          start: isoDate(cursor),
+          end: periodEnd,
+          due: periodEnd
+        });
+
+        cursor = next;
+      }
+      return periods;
+    }
+
+    $("fgGenerate").onclick = async () => {
+      const iid = $("fgInstitution").value;
+      const sid = $("fgSession").value;
+      const type = $("fgType").value;
+      const studentId = $("fgStudent").value;
+      const classId = $("fgClass").value;
+
+      if (!iid || !sid) return msg("Institution aur Session select karein.", "red");
+      if (type === "individual" && !studentId) return msg("Student select karein.", "red");
+
+      const sessionOption = $("fgSession").selectedOptions[0];
+      const start = sessionOption?.dataset.start;
+      const end = sessionOption?.dataset.end;
+      if (!start || !end) return msg("Session ki dates nahi mili.", "red");
+
+      const confirmed = confirm(
+        "Selected students ki Fee Due entries generate karni hain? Existing entries dobara nahi banengi."
+      );
+      if (!confirmed) return;
+
+      $("fgGenerate").disabled = true;
+      $("fgResults").innerHTML = "";
+      msg("Fee generation chal rahi hai...");
+
+      try {
+        let sq = db.from("students")
+          .select("id,full_name,admission_no,class_course_id")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .eq("active", true);
+
+        if (type === "individual") sq = sq.eq("id", studentId);
+        else if (classId) sq = sq.eq("class_course_id", classId);
+
+        const { data: students, error: studentError } = await sq;
+        if (studentError) throw studentError;
+        if (!students?.length) throw new Error("Selected students nahi mile.");
+
+        const studentIds = students.map(s => s.id);
+
+        const { data: settings, error: settingsError } = await db
+          .from("student_fee_settings")
+          .select("student_id,fee_head_id,frequency")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .eq("active", true)
+          .in("student_id", studentIds);
+
+        if (settingsError) throw settingsError;
+        if (!settings?.length) throw new Error("Students ki Fee Settings pehle save karein.");
+
+        const classIds = [...new Set(students.map(s => s.class_course_id).filter(Boolean))];
+
+        const { data: plans, error: planError } = await db
+          .from("fee_plans")
+          .select("id,class_course_id,fee_head_id,amount,frequency")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .in("class_course_id", classIds);
+
+        if (planError) throw planError;
+
+        const { data: existing, error: existingError } = await db
+          .from("student_charges")
+          .select("student_id,fee_head_id,period_start")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .in("student_id", studentIds);
+
+        if (existingError) throw existingError;
+
+        const existingKeys = new Set((existing || []).map(x =>
+          `${x.student_id}|${x.fee_head_id}|${x.period_start}`
+        ));
+
+        const rows = [];
+        let noPlan = 0;
+        let already = 0;
+
+        for (const student of students) {
+          const studentSettings = settings.filter(x => x.student_id === student.id);
+
+          for (const setting of studentSettings) {
+            const plan = (plans || []).find(p =>
+              p.class_course_id === student.class_course_id &&
+              p.fee_head_id === setting.fee_head_id &&
+              p.frequency === setting.frequency
+            );
+
+            if (!plan || Number(plan.amount) <= 0) {
+              noPlan++;
+              continue;
+            }
+
+            const periods = makePeriods(start, end, setting.frequency);
+
+            for (const period of periods) {
+              const key = `${student.id}|${setting.fee_head_id}|${period.start}`;
+
+              if (existingKeys.has(key)) {
+                already++;
+                continue;
+              }
+
+              rows.push({
+                institution_id: iid,
+                student_id: student.id,
+                fee_head_id: setting.fee_head_id,
+                session_id: sid,
+                fee_plan_id: plan.id,
+                frequency: setting.frequency,
+                period_start: period.start,
+                period_end: period.end,
+                due_date: period.due,
+                description: `${setting.frequency} Fee (${period.start} to ${period.end})`,
+                amount: Number(plan.amount)
+              });
+
+              existingKeys.add(key);
+            }
+          }
+        }
+
+        if (!rows.length) {
+          msg(`New fees nahi bani. Already existing: ${already}, Fee Plan missing: ${noPlan}.`, "orange");
+          return;
+        }
+
+        let inserted = 0;
+        for (let i = 0; i < rows.length; i += 100) {
+          const batch = rows.slice(i, i + 100);
+          const { error } = await db.from("student_charges").insert(batch);
+          if (error) throw new Error(
+            `Save error: ${error.message}. Pehle ke kuch records save ho sakte hain.`
+          );
+          inserted += batch.length;
+        }
+
+        msg(
+          `Success! New Fee Due: ${inserted} | Already Existing: ${already} | Fee Plan Missing: ${noPlan}`,
+          "green"
+        );
+
+        $("fgResults").textContent =
+          `Processed Students: ${students.length}. New Fee Due Entries: ${inserted}.`;
+      } catch (e) {
+        msg("Error: " + (e.message || e), "red");
+      } finally {
+        $("fgGenerate").disabled = false;
+      }
+    };
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupFeeGeneration);
+  } else {
+    setupFeeGeneration();
+  }
+})();
+</script>
+<script>
+(function () {
+  async function setupFeeDueList() {
+    const root = document.getElementById("studentManagement");
+    if (!root) {
+      setTimeout(setupFeeDueList, 500);
+      return;
+    }
+    if (document.getElementById("feeDueListPanel")) return;
+
+    root.insertAdjacentHTML("beforeend", `
+      <div id="feeDueListPanel" style="margin-top:25px;padding:15px;border:1px solid #ccc;border-radius:10px">
+        <h3>Student Fee Due List</h3>
+        <button type="button" id="fdOpen">Open Fee Due List</button>
+
+        <div id="fdArea" style="display:none;margin-top:15px">
+          <label>Institution</label>
+          <select id="fdInstitution" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Academic Session</label>
+          <select id="fdSession" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Student (Optional)</label>
+          <select id="fdStudent" style="width:100%;padding:10px;margin:5px 0">
+            <option value="">All Students</option>
+          </select>
+
+          <button type="button" id="fdLoad">Show Fee Due</button>
+          <p id="fdMessage"></p>
+          <div id="fdSummary"></div>
+          <div id="fdResults" style="overflow-x:auto"></div>
+        </div>
+      </div>
+    `);
+
+    const $ = id => document.getElementById(id);
+    const msg = (s, color = "black") => {
+      $("fdMessage").textContent = s;
+      $("fdMessage").style.color = color;
+    };
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;",
+        '"': "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    function money(n) {
+      return Number(n || 0).toLocaleString("en-IN", {
+        maximumFractionDigits: 2
+      });
+    }
+
+    $("fdOpen").onclick = async () => {
+      $("fdArea").style.display = "block";
+      await loadInstitutions();
+    };
+
+    $("fdInstitution").onchange = loadSessions;
+    $("fdSession").onchange = loadStudents;
+    $("fdLoad").onclick = loadDueList;
+
+    async function loadInstitutions() {
+      msg("Loading institutions...");
+      const { data: auth } = await db.auth.getUser();
+      if (!auth?.user) return msg("Please login again.", "red");
+
+      const { data: profile, error: pe } = await db
+        .from("user_profiles")
+        .select("role,institution_id")
+        .eq("user_id", auth.user.id)
+        .single();
+
+      if (pe || !profile) return msg("Profile error: " + (pe?.message || ""), "red");
+
+      let q = db.from("institutions").select("id,name").order("name");
+      if (!String(profile.role).toLowerCase().includes("super")) {
+        q = q.eq("id", profile.institution_id);
+      }
+
+      const { data, error } = await q;
+      if (error) return msg("Institution error: " + error.message, "red");
+
+      $("fdInstitution").innerHTML = (data || [])
+        .map(x => `<option value="${x.id}">${esc(x.name)}</option>`)
+        .join("");
+
+      if (!data?.length) return msg("Institution nahi mila.", "red");
+      await loadSessions();
+    }
+
+    async function loadSessions() {
+      const iid = $("fdInstitution").value;
+      if (!iid) return;
+
+      const { data, error } = await db
+        .from("academic_sessions")
+        .select("id,session_name")
+        .eq("institution_id", iid)
+        .order("session_name", { ascending: false });
+
+      if (error) return msg("Session error: " + error.message, "red");
+
+      $("fdSession").innerHTML = (data || [])
+        .map(x => `<option value="${x.id}">${esc(x.session_name)}</option>`)
+        .join("");
+
+      await loadStudents();
+    }
+
+    async function loadStudents() {
+      const iid = $("fdInstitution").value;
+      const sid = $("fdSession").value;
+      if (!iid || !sid) return;
+
+      const { data, error } = await db.from("students")
+        .select("id,admission_no,full_name")
+        .eq("institution_id", iid)
+        .eq("session_id", sid)
+        .order("full_name");
+
+      if (error) return msg("Student error: " + error.message, "red");
+
+      $("fdStudent").innerHTML = '<option value="">All Students</option>' +
+        (data || []).map(s =>
+          `<option value="${s.id}">${esc(s.admission_no)} - ${esc(s.full_name)}</option>`
+        ).join("");
+
+      msg("Options loaded. Show Fee Due par click karein.", "green");
+      $("fdResults").innerHTML = "";
+      $("fdSummary").innerHTML = "";
+    }
+
+    async function loadDueList() {
+      const iid = $("fdInstitution").value;
+      const sid = $("fdSession").value;
+      const selectedStudent = $("fdStudent").value;
+
+      if (!iid || !sid) return msg("Institution aur Session select karein.", "red");
+
+      $("fdLoad").disabled = true;
+      msg("Fee Due List load ho rahi hai...");
+
+      try {
+        let q = db.from("student_charges")
+          .select("id,student_id,fee_head_id,description,amount,due_date,frequency,period_start,period_end")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .order("due_date");
+
+        if (selectedStudent) q = q.eq("student_id", selectedStudent);
+
+        const { data: charges, error: chargeError } = await q;
+        if (chargeError) throw chargeError;
+
+        if (!charges?.length) {
+          $("fdSummary").innerHTML = "";
+          $("fdResults").innerHTML = "Is selection ke liye koi Fee Due record nahi mila.";
+          return msg("No Fee Due records found.", "orange");
+        }
+
+        const studentIds = [...new Set(charges.map(x => x.student_id))];
+        const headIds = [...new Set(charges.map(x => x.fee_head_id))];
+        const chargeIds = charges.map(x => x.id);
+
+        const [studentResult, headResult, allocationResult] = await Promise.all([
+          db.from("students")
+            .select("id,admission_no,full_name")
+            .in("id", studentIds),
+
+          db.from("fee_heads")
+            .select("id,name")
+            .in("id", headIds),
+
+          db.from("payment_allocations")
+            .select("charge_id,amount")
+            .eq("institution_id", iid)
+            .in("charge_id", chargeIds)
+        ]);
+
+        if (studentResult.error) throw studentResult.error;
+        if (headResult.error) throw headResult.error;
+        if (allocationResult.error) throw allocationResult.error;
+
+        const studentMap = Object.fromEntries(
+          (studentResult.data || []).map(x => [x.id, x])
+        );
+        const headMap = Object.fromEntries(
+          (headResult.data || []).map(x => [x.id, x.name])
+        );
+
+        const paidMap = {};
+        (allocationResult.data || []).forEach(x => {
+          paidMap[x.charge_id] = (paidMap[x.charge_id] || 0) + Number(x.amount || 0);
+        });
+
+        let total = 0, paid = 0, balance = 0;
+
+        const rows = charges.map((c, i) => {
+          const student = studentMap[c.student_id] || {};
+          const amount = Number(c.amount || 0);
+          const paidAmount = paidMap[c.id] || 0;
+          const remaining = Math.max(0, amount - paidAmount);
+
+          total += amount;
+          paid += paidAmount;
+          balance += remaining;
+
+          return `<tr>
+            <td>${i + 1}</td>
+            <td>${esc(student.admission_no || "")}</td>
+            <td>${esc(student.full_name || "Unknown")}</td>
+            <td>${esc(headMap[c.fee_head_id] || "Fee")}</td>
+            <td>${esc(c.frequency || "")}</td>
+            <td>${esc(c.description || "")}</td>
+            <td>${esc(c.due_date || "")}</td>
+            <td>₹${money(amount)}</td>
+            <td>₹${money(paidAmount)}</td>
+            <td><b>₹${money(remaining)}</b></td>
+          </tr>`;
+        }).join("");
+
+        $("fdSummary").innerHTML = `
+          <div style="padding:12px;background:#f1f5f9;border-radius:8px;margin:10px 0">
+            <b>Total Fee:</b> ₹${money(total)} &nbsp; | &nbsp;
+            <b>Paid:</b> ₹${money(paid)} &nbsp; | &nbsp;
+            <b>Balance:</b> ₹${money(balance)}
+          </div>`;
+
+        $("fdResults").innerHTML = `
+          <table border="1" cellpadding="7" cellspacing="0"
+            style="border-collapse:collapse;width:100%;font-size:13px">
+            <thead>
+              <tr>
+                <th>#</th><th>Admission No.</th><th>Student</th>
+                <th>Fee Head</th><th>Frequency</th><th>Description</th>
+                <th>Due Date</th><th>Total</th><th>Paid</th><th>Balance</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+
+        msg(`Success! ${charges.length} Fee Due records loaded.`, "green");
+
+      } catch (e) {
+        msg("Error: " + (e.message || e), "red");
+      } finally {
+        $("fdLoad").disabled = false;
+      }
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupFeeDueList);
+  } else {
+    setupFeeDueList();
+  }
+})();
+</script>
+<script>
+(function () {
+  async function setupFeeCollection() {
+    const root = document.getElementById("studentManagement");
+    if (!root) {
+      setTimeout(setupFeeCollection, 500);
+      return;
+    }
+    if (document.getElementById("feeCollectionPanel")) return;
+
+    root.insertAdjacentHTML("beforeend", `
+      <div id="feeCollectionPanel" style="margin-top:25px;padding:15px;border:1px solid #ccc;border-radius:10px">
+        <h3>Fee Collection & Receipt</h3>
+        <button type="button" id="fcOpen">Open Fee Collection</button>
+
+        <div id="fcArea" style="display:none;margin-top:15px">
+          <label>Institution</label>
+          <select id="fcInstitution" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Academic Session</label>
+          <select id="fcSession" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <label>Search Student</label>
+          <input id="fcSearch" placeholder="Name / Admission No." style="width:100%;padding:10px;margin:5px 0">
+
+          <label>Select Student</label>
+          <select id="fcStudent" style="width:100%;padding:10px;margin:5px 0"></select>
+
+          <button type="button" id="fcLoadDue">Show Outstanding Fees</button>
+          <div id="fcDueSummary" style="margin:12px 0"></div>
+          <div id="fcDueList" style="overflow-x:auto"></div>
+
+          <hr>
+          <h4>Receive Payment</h4>
+
+          <label>Payment Amount (₹)</label>
+          <input id="fcAmount" type="number" min="0.01" step="0.01"
+            placeholder="Enter amount" style="width:100%;padding:10px;margin:5px 0">
+
+          <label>Payment Date</label>
+          <input id="fcDate" type="date" style="width:100%;padding:10px;margin:5px 0">
+
+          <label>Payment Mode</label>
+          <select id="fcMode" style="width:100%;padding:10px;margin:5px 0">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Cheque">Cheque</option>
+          </select>
+
+          <label>Transaction Reference (Optional)</label>
+          <input id="fcReference" placeholder="UPI ID / Cheque No." style="width:100%;padding:10px;margin:5px 0">
+
+          <label>Remarks (Optional)</label>
+          <input id="fcRemarks" placeholder="Payment remarks" style="width:100%;padding:10px;margin:5px 0">
+
+          <button type="button" id="fcCollect" style="margin-top:10px">
+            Collect Fee & Generate Receipt
+          </button>
+
+          <p id="fcMessage"></p>
+          <div id="fcReceiptResult"></div>
+        </div>
+      </div>
+    `);
+
+    const $ = id => document.getElementById(id);
+    let studentsCache = [];
+    let outstandingCharges = [];
+
+    function message(s, color = "black") {
+      $("fcMessage").textContent = s;
+      $("fcMessage").style.color = color;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;",
+        '"': "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    function money(n) {
+      return Number(n || 0).toLocaleString("en-IN", {
+        maximumFractionDigits: 2
+      });
+    }
+
+    $("fcDate").value = new Date().toLocaleDateString("en-CA");
+
+    $("fcOpen").onclick = async () => {
+      $("fcArea").style.display = "block";
+      await loadInstitutions();
+    };
+
+    $("fcInstitution").onchange = loadSessions;
+    $("fcSession").onchange = loadStudents;
+    $("fcLoadDue").onclick = loadOutstanding;
+    $("fcSearch").oninput = filterStudents;
+
+    async function loadInstitutions() {
+      message("Loading institutions...");
+      const { data: auth } = await db.auth.getUser();
+      if (!auth?.user) return message("Please login again.", "red");
+
+      const { data: profile, error: pe } = await db
+        .from("user_profiles")
+        .select("role,institution_id")
+        .eq("user_id", auth.user.id)
+        .single();
+
+      if (pe || !profile) return message("Profile error: " + (pe?.message || ""), "red");
+
+      let q = db.from("institutions").select("id,name").order("name");
+      if (!String(profile.role).toLowerCase().includes("super")) {
+        q = q.eq("id", profile.institution_id);
+      }
+
+      const { data, error } = await q;
+      if (error) return message("Institution error: " + error.message, "red");
+
+      $("fcInstitution").innerHTML = (data || []).map(x =>
+        `<option value="${x.id}">${esc(x.name)}</option>`
+      ).join("");
+
+      if (!data?.length) return message("Institution nahi mila.", "red");
+      await loadSessions();
+    }
+
+    async function loadSessions() {
+      const iid = $("fcInstitution").value;
+      const { data, error } = await db.from("academic_sessions")
+        .select("id,session_name")
+        .eq("institution_id", iid)
+        .order("session_name", { ascending: false });
+
+      if (error) return message("Session error: " + error.message, "red");
+
+      $("fcSession").innerHTML = (data || []).map(x =>
+        `<option value="${x.id}">${esc(x.session_name)}</option>`
+      ).join("");
+
+      await loadStudents();
+    }
+
+    async function loadStudents() {
+      const iid = $("fcInstitution").value;
+      const sid = $("fcSession").value;
+      if (!iid || !sid) return;
+
+      const { data, error } = await db.from("students")
+        .select("id,admission_no,full_name")
+        .eq("institution_id", iid)
+        .eq("session_id", sid)
+        .eq("active", true)
+        .order("full_name");
+
+      if (error) return message("Student error: " + error.message, "red");
+
+      studentsCache = data || [];
+      filterStudents();
+      $("fcDueList").innerHTML = "";
+      $("fcDueSummary").innerHTML = "";
+      outstandingCharges = [];
+      message("Students loaded. Select a student.", "green");
+    }
+
+    function filterStudents() {
+      const term = $("fcSearch").value.trim().toLowerCase();
+      const filtered = studentsCache.filter(s =>
+        (s.full_name || "").toLowerCase().includes(term) ||
+        (s.admission_no || "").toLowerCase().includes(term)
+      );
+
+      $("fcStudent").innerHTML = '<option value="">Select Student</option>' +
+        filtered.map(s =>
+          `<option value="${s.id}">${esc(s.admission_no)} - ${esc(s.full_name)}</option>`
+        ).join("");
+    }
+
+    async function loadOutstanding() {
+      const iid = $("fcInstitution").value;
+      const sid = $("fcSession").value;
+      const studentId = $("fcStudent").value;
+
+      if (!studentId) return message("Student select karein.", "red");
+
+      message("Outstanding fees load ho rahi hain...");
+      $("fcCollect").disabled = true;
+      $("fcReceiptResult").innerHTML = "";
+
+      try {
+        const { data: charges, error: ce } = await db.from("student_charges")
+          .select("id,fee_head_id,description,amount,due_date,frequency,period_start,period_end")
+          .eq("institution_id", iid)
+          .eq("session_id", sid)
+          .eq("student_id", studentId)
+          .order("due_date");
+
+        if (ce) throw ce;
+
+        if (!charges?.length) {
+          outstandingCharges = [];
+          $("fcDueList").innerHTML = "Is student ki koi Fee Due nahi hai.";
+          $("fcDueSummary").innerHTML = "";
+          return message("No outstanding fees found.", "orange");
+        }
+
+        const chargeIds = charges.map(x => x.id);
+        const headIds = [...new Set(charges.map(x => x.fee_head_id))];
+
+        const [allocResult, headResult] = await Promise.all([
+          db.from("payment_allocations")
+            .select("charge_id,amount")
+            .eq("institution_id", iid)
+            .in("charge_id", chargeIds),
+
+          db.from("fee_heads")
+            .select("id,name")
+            .in("id", headIds)
+        ]);
+
+        if (allocResult.error) throw allocResult.error;
+        if (headResult.error) throw headResult.error;
+
+        const paidMap = {};
+        (allocResult.data || []).forEach(x => {
+          paidMap[x.charge_id] = (paidMap[x.charge_id] || 0) + Number(x.amount || 0);
+        });
+
+        const headMap = Object.fromEntries(
+          (headResult.data || []).map(x => [x.id, x.name])
+        );
+
+        outstandingCharges = charges.map(c => ({
+          ...c,
+          feeHeadName: headMap[c.fee_head_id] || "Fee",
+          paid: paidMap[c.id] || 0,
+          balance: Math.max(0, Number(c.amount) - (paidMap[c.id] || 0))
+        })).filter(c => c.balance > 0.001);
+
+        const totalDue = outstandingCharges.reduce((sum, c) => sum + c.balance, 0);
+
+        $("fcDueSummary").innerHTML = `
+          <div style="padding:12px;background:#f1f5f9;border-radius:8px">
+            <b>Total Outstanding:</b> ₹${money(totalDue)}
+          </div>`;
+
+        $("fcDueList").innerHTML = outstandingCharges.length ? `
+          <table border="1" cellpadding="7" cellspacing="0"
+            style="border-collapse:collapse;width:100%;font-size:13px">
+            <tr>
+              <th>Fee Head</th><th>Description</th><th>Due Date</th>
+              <th>Total</th><th>Paid</th><th>Balance</th>
+            </tr>
+            ${outstandingCharges.map(c => `
+              <tr>
+                <td>${esc(c.feeHeadName)}</td>
+                <td>${esc(c.description)}</td>
+                <td>${esc(c.due_date)}</td>
+                <td>₹${money(c.amount)}</td>
+                <td>₹${money(c.paid)}</td>
+                <td><b>₹${money(c.balance)}</b></td>
+              </tr>
+            `).join("")}
+          </table>
+        ` : "No outstanding balance.";
+
+        $("fcCollect").disabled = !outstandingCharges.length;
+        message("Outstanding fees loaded.", "green");
+
+      } catch (e) {
+        message("Error: " + (e.message || e), "red");
+      }
+    }
+
+    $("fcCollect").onclick = async () => {
+      const iid = $("fcInstitution").value;
+      const studentId = $("fcStudent").value;
+      const amount = Number($("fcAmount").value);
+      const date = $("fcDate").value;
+      const mode = $("fcMode").value;
+      const reference = $("fcReference").value.trim() || null;
+      const remarks = $("fcRemarks").value.trim() || null;
+
+      const totalDue = outstandingCharges.reduce((sum, c) => sum + c.balance, 0);
+
+      if (!studentId || !outstandingCharges.length) {
+        return message("Pehle student ki Outstanding Fees load karein.", "red");
+      }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return message("Valid payment amount enter karein.", "red");
+      }
+      if (amount > totalDue + 0.001) {
+        return message("Payment amount outstanding balance se zyada hai.", "red");
+      }
+      if (!date) return message("Payment date select karein.", "red");
+
+      const student = studentsCache.find(s => s.id === studentId);
+      if (!confirm(
+        `Student: ${student?.full_name || ""}\nPayment: ₹${money(amount)}\nMode: ${mode}\n\nPayment confirm karein?`
+      )) return;
+
+      $("fcCollect").disabled = true;
+      message("Payment save ho raha hai...");
+
+      try {
+        let remaining = amount;
+        const allocations = [];
+
+        for (const charge of outstandingCharges) {
+          if (remaining <= 0.001) break;
+          const part = Math.min(remaining, charge.balance);
+          if (part > 0) {
+            allocations.push({
+              charge_id: charge.id,
+              amount: Math.round(part * 100) / 100
+            });
+            remaining = Math.round((remaining - part) * 100) / 100;
+          }
+        }
+
+        if (remaining > 0.001) {
+          throw new Error("Payment allocation calculate nahi ho paya.");
+        }
+
+        const { data, error } = await db.rpc("collect_student_fee", {
+          p_institution_id: iid,
+          p_student_id: studentId,
+          p_amount: amount,
+          p_payment_date: date,
+          p_payment_mode: mode,
+          p_transaction_ref: reference,
+          p_remarks: remarks,
+          p_allocations: allocations
+        });
+
+        if (error) throw error;
+
+        const result = Array.isArray(data) ? data[0] : data;
+        if (!result?.receipt_no) throw new Error("Payment saved, but receipt number response nahi mila. Payment history check karein; dobara submit na karein.");
+
+        $("fcAmount").value = "";
+        $("fcReference").value = "";
+        $("fcRemarks").value = "";
+
+        $("fcReceiptResult").innerHTML = `
+          <div style="margin-top:15px;padding:15px;border:2px solid #198754;border-radius:8px">
+            <h3>Payment Successful</h3>
+            <p><b>Receipt No:</b> ${esc(result.receipt_no)}</p>
+            <p><b>Student:</b> ${esc(student?.full_name || "")}</p>
+            <p><b>Admission No:</b> ${esc(student?.admission_no || "")}</p>
+            <p><b>Amount Received:</b> ₹${money(amount)}</p>
+            <p><b>Date:</b> ${esc(date)}</p>
+            <p><b>Payment Mode:</b> ${esc(mode)}</p>
+            <p>Payment record successfully saved.</p>
+          </div>`;
+
+        message("Payment successfully collected. Receipt No: " + result.receipt_no, "green");
+        await loadOutstanding();
+
+      } catch (e) {
+        message("Payment error: " + (e.message || e), "red");
+      } finally {
+        $("fcCollect").disabled = false;
+      }
+    };
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupFeeCollection);
+  } else {
+    setupFeeCollection();
+  }
+})();
+</script>
+<div id="receiptModule" style="background:white;padding:18px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>Fee Receipt / रसीद</h2>
+  <input id="receiptSearch" placeholder="Receipt No. या Admission No." style="padding:10px;width:70%;max-width:350px;">
+  <button onclick="searchReceipt()" style="padding:10px;">Search Receipt</button>
+  <div id="receiptResults" style="margin-top:15px;"></div>
+  <div id="receiptPrintArea"></div>
+</div>
+
+<script>
+async function searchReceipt() {
+  const q = document.getElementById("receiptSearch").value.trim();
+  const out = document.getElementById("receiptResults");
+  const printArea = document.getElementById("receiptPrintArea");
+
+  if (!q) {
+    out.innerHTML = "Receipt No. या Admission No. डालें।";
+    return;
+  }
+
+  out.innerHTML = "Searching...";
+  printArea.innerHTML = "";
+
+  const { data, error } = await db
+    .from("payments")
+    .select("id,receipt_no,payment_date,amount,payment_mode,transaction_ref,remarks,student_id,institution_id")
+    .eq("institution_id", "62431d2f-b277-4a9b-abd2-0c37ed1cdfb3")
+    .order("created_at", {ascending:false});
+
+  if (error) {
+    out.innerHTML = "Error: " + error.message;
+    return;
+  }
+
+  const { data: students, error: studentError } = await db
+    .from("students")
+    .select("id,admission_no,full_name,father_name")
+    .eq("institution_id", "62431d2f-b277-4a9b-abd2-0c37ed1cdfb3");
+
+  if (studentError) {
+    out.innerHTML = "Error: " + studentError.message;
+    return;
+  }
+
+  const matches = (data || []).filter(p => {
+    const s = (students || []).find(x => x.id === p.student_id);
+    return p.receipt_no.toLowerCase().includes(q.toLowerCase()) ||
+      (s && s.admission_no.toLowerCase().includes(q.toLowerCase()));
+  });
+
+  if (!matches.length) {
+    out.innerHTML = "कोई रसीद नहीं मिली।";
+    return;
+  }
+
+  out.innerHTML = "";
+  matches.forEach(p => {
+    const s = students.find(x => x.id === p.student_id);
+    const btn = document.createElement("button");
+    btn.textContent = "Print Receipt: " + p.receipt_no;
+    btn.style.cssText = "padding:10px;margin:5px;";
+    btn.onclick = () => showReceipt(p, s);
+    out.appendChild(btn);
+  });
+}
+
+async function showReceipt(p, s) {
+  const { data: allocations, error } = await db
+    .from("payment_allocations")
+    .select("amount,charge_id")
+    .eq("payment_id", p.id);
+
+  if (error) {
+    alert("Receipt details error: " + error.message);
+    return;
+  }
+
+  const chargeIds = (allocations || []).map(a => a.charge_id);
+  let details = [];
+
+  if (chargeIds.length) {
+    const { data } = await db
+      .from("student_charges")
+      .select("id,description,amount")
+      .in("id", chargeIds);
+    details = data || [];
+  }
+
+  const feeRows = (allocations || []).map(a => {
+    const charge = details.find(c => c.id === a.charge_id);
+    return `<tr><td>${charge ? charge.description : "Fee"}</td><td>₹${Number(a.amount).toFixed(2)}</td></tr>`;
+  }).join("");
+
+  document.getElementById("receiptPrintArea").innerHTML = `
+    <div id="printReceipt" style="max-width:700px;margin:20px auto;padding:25px;border:2px solid #222;color:#111;background:white;">
+      <center>
+        <h2 style="margin:5px;">RATAN PUBLIC SCHOOL</h2>
+        <b>Karai (Surwaya), Shivpuri, Madhya Pradesh</b><br>
+        Mobile: 94065 85209
+        <hr>
+        <h3>FEE PAYMENT RECEIPT</h3>
+      </center>
+      <p><b>Receipt No:</b> ${p.receipt_no}</p>
+      <p><b>Date:</b> ${p.payment_date}</p>
+      <p><b>Student Name:</b> ${s ? s.full_name : ""}</p>
+      <p><b>Admission No:</b> ${s ? s.admission_no : ""}</p>
+      <p><b>Father Name:</b> ${s ? s.father_name || "" : ""}</p>
+      <table style="width:100%;border-collapse:collapse;" border="1" cellpadding="8">
+        <tr><th>Fee Description</th><th>Amount</th></tr>
+        ${feeRows}
+        <tr><th>Total Paid</th><th>₹${Number(p.amount).toFixed(2)}</th></tr>
+      </table>
+      <p><b>Payment Mode:</b> ${p.payment_mode || ""}</p>
+      <p><b>Transaction Ref:</b> ${p.transaction_ref || "-"}</p>
+      <p><b>Remarks:</b> ${p.remarks || "-"}</p>
+      <br><br>
+      <div style="display:flex;justify-content:space-between;">
+        <span>Parent Signature</span>
+        <span>Principal Signature</span>
+      </div>
+      <center><p>Thank You!</p></center>
+    </div>
+    <center><button onclick="printFeeReceipt()" style="padding:12px 25px;">Print / Save as PDF</button></center>
+  `;
+}
+
+function printFeeReceipt() {
+  const content = document.getElementById("printReceipt").innerHTML;
+  const w = window.open("", "_blank");
+  if (!w) {
+    alert("Popup blocked. कृपया browser में popups allow करें।");
+    return;
+  }
+  w.document.write(`
+    <html><head><title>Fee Receipt</title>
+    <style>
+      body{font-family:Arial,sans-serif;padding:20px;color:#111}
+      table{width:100%;border-collapse:collapse}
+      th,td{border:1px solid #222;padding:8px;text-align:left}
+      @media print{body{padding:0}}
+    </style></head><body>${content}</body></html>
+  `);
+  w.document.close();
+  w.focus();
+  w.print();
+}
+            </script>
+<div id="feeReports" style="background:white;padding:18px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>Fee Collection Reports</h2>
+
+  <label>Institution</label>
+  <select id="reportInstitution" style="width:100%;padding:10px;">
+    <option value="62431d2f-b277-4a9b-abd2-0c37ed1cdfb3">Ratan Public School</option>
+  </select>
+
+  <label>From Date</label>
+  <input type="date" id="reportFrom" style="width:100%;padding:10px;">
+
+  <label>To Date</label>
+  <input type="date" id="reportTo" style="width:100%;padding:10px;">
+
+  <br><br>
+  <button onclick="loadFeeReport()" style="padding:12px;">
+    Generate Report
+  </button>
+
+  <div id="feeReportResult" style="margin-top:20px;"></div>
+</div>
+<script>
+async function loadFeeReport() {
+  const institutionId =
+    document.getElementById("reportInstitution").value;
+
+  const fromDate =
+    document.getElementById("reportFrom").value;
+
+  const toDate =
+    document.getElementById("reportTo").value;
+
+  const result =
+    document.getElementById("feeReportResult");
+
+  if (!fromDate || !toDate) {
+    result.innerHTML = "कृपया From Date और To Date चुनें।";
+    return;
+  }
+
+  if (fromDate > toDate) {
+    result.innerHTML = "From Date, To Date से पहले होनी चाहिए।";
+    return;
+  }
+
+  result.innerHTML = "Report Loading...";
+
+  const { data: payments, error } = await db
+    .from("payments")
+    .select("*")
+    .eq("institution_id", institutionId)
+    .gte("payment_date", fromDate)
+    .lte("payment_date", toDate)
+    .order("payment_date", { ascending: false });
+
+  if (error) {
+    result.innerHTML = "Error: " + error.message;
+    return;
+  }
+
+  const { data: students, error: studentError } = await db
+    .from("students")
+    .select("id,admission_no,full_name,class_course_id")
+    .eq("institution_id", institutionId);
+
+  if (studentError) {
+    result.innerHTML = "Error: " + studentError.message;
+    return;
+  }
+
+  const rows = payments || [];
+  const studentList = students || [];
+
+  const total = rows.reduce(
+    (sum, p) => sum + Number(p.amount || 0), 0
+  );
+
+  const modes = {};
+  rows.forEach(p => {
+    const mode = p.payment_mode || "Other";
+    modes[mode] = (modes[mode] || 0) + Number(p.amount || 0);
+  });
+
+  let html = `
+    <h3>Fee Collection Report</h3>
+    <p>From: ${fromDate} &nbsp; To: ${toDate}</p>
+
+    <h3>Total Collection: ₹${total.toFixed(2)}</h3>
+    <p>Total Transactions: ${rows.length}</p>
+
+    <h4>Payment Mode Summary</h4>
+    <table border="1" cellpadding="8" style="width:100%;border-collapse:collapse;">
+      <tr><th>Payment Mode</th><th>Amount</th></tr>
+  `;
+
+  Object.keys(modes).forEach(mode => {
+    html += `<tr><td>${mode}</td>
+      <td>₹${modes[mode].toFixed(2)}</td></tr>`;
+  });
+
+  html += `
+    </table>
+    <h4>Payment Details</h4>
+    <div style="overflow-x:auto;">
+    <table border="1" cellpadding="8" style="width:100%;border-collapse:collapse;">
+      <tr>
+        <th>Date</th>
+        <th>Receipt No.</th>
+        <th>Admission No.</th>
+        <th>Student Name</th>
+        <th>Mode</th>
+        <th>Amount</th>
+      </tr>
+  `;
+
+  rows.forEach(p => {
+    const s = studentList.find(x => x.id === p.student_id);
+
+    html += `
+      <tr>
+        <td>${p.payment_date || ""}</td>
+        <td>${p.receipt_no || ""}</td>
+        <td>${s ? s.admission_no : ""}</td>
+        <td>${s ? s.full_name : ""}</td>
+        <td>${p.payment_mode || ""}</td>
+        <td>₹${Number(p.amount).toFixed(2)}</td>
+      </tr>
+    `;
+  });
+
+  html += `
+    </table>
+    </div>
+    <br>
+    <button onclick="printCollectionReport()">Print Report</button>
+    <button onclick="exportCollectionCSV()">Export Excel (CSV)</button>
+  `;
+
+  result.innerHTML = html;
+
+  window.lastFeeReport = rows.map(p => {
+    const s = studentList.find(x => x.id === p.student_id);
+    return {
+      Date: p.payment_date,
+      Receipt: p.receipt_no,
+      Admission: s ? s.admission_no : "",
+      Student: s ? s.full_name : "",
+      Mode: p.payment_mode,
+      Amount: Number(p.amount)
+    };
+  });
+}
+
+function printCollectionReport() {
+  const content =
+    document.getElementById("feeReportResult").innerHTML;
+
+  const w = window.open("", "_blank");
+
+  if (!w) {
+    alert("Browser में popup allow करें।");
+    return;
+  }
+
+  w.document.write(`
+    <html><head><title>Fee Collection Report</title>
+    <style>
+      body {font-family:Arial;padding:20px}
+      table {width:100%;border-collapse:collapse}
+      th,td {border:1px solid #333;padding:7px}
+      button {display:none}
+    </style>
+    </head><body>${content}</body></html>
+  `);
+
+  w.document.close();
+  w.print();
+}
+
+function exportCollectionCSV() {
+  const rows = window.lastFeeReport || [];
+
+  if (!rows.length) {
+    alert("पहले Report Generate करें।");
+    return;
+  }
+
+  const headers = Object.keys(rows[0]);
+
+  const csv = [
+    headers.join(","),
+    ...rows.map(row =>
+      headers.map(h =>
+        '"' + String(row[h] ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    )
+  ].join("\n");
+
+  const blob = new Blob(["\uFEFF" + csv], {
+    type: "text/csv;charset=utf-8;"
+  });
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Ratan_Fee_Collection_Report.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+</script>
+<div id="outstandingReport" style="background:white;padding:18px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+
+  <h2>Outstanding Fee Report</h2>
+
+  <label>Institution</label>
+  <select id="dueReportInstitution" style="width:100%;padding:10px;">
+    <option value="62431d2f-b277-4a9b-abd2-0c37ed1cdfb3">
+      Ratan Public School
+    </option>
+  </select>
+
+  <br><br>
+
+  <label>Academic Session</label>
+  <select id="dueReportSession" style="width:100%;padding:10px;">
+    <option value="">Loading Session...</option>
+  </select>
+
+  <br><br>
+
+  <label>Class</label>
+  <select id="dueReportClass" style="width:100%;padding:10px;">
+    <option value="">All Classes</option>
+  </select>
+
+  <br><br>
+
+  <button onclick="loadOutstandingReport()" style="padding:12px;">
+    Generate Outstanding Report
+  </button>
+
+  <div id="outstandingReportResult" style="margin-top:20px;"></div>
+
+</div>
+<script>
+async function initOutstandingReport() {
+  const institutionId =
+    document.getElementById("dueReportInstitution").value;
+
+  const sessionSelect =
+    document.getElementById("dueReportSession");
+
+  const classSelect =
+    document.getElementById("dueReportClass");
+
+  const { data: sessions, error: sessionError } = await db
+    .from("academic_sessions")
+    .select("id,session_name")
+    .eq("institution_id", institutionId)
+    .order("session_name", { ascending: false });
+
+  if (sessionError) {
+    sessionSelect.innerHTML = '<option value="">Session Error</option>';
+    return;
+  }
+
+  sessionSelect.innerHTML = '<option value="">Select Session</option>';
+
+  (sessions || []).forEach(s => {
+    const option = document.createElement("option");
+    option.value = s.id;
+    option.textContent = s.session_name;
+    sessionSelect.appendChild(option);
+  });
+
+  const { data: classes, error: classError } = await db
+    .from("classes_courses")
+    .select("id,name")
+    .eq("institution_id", institutionId)
+    .order("name");
+
+  if (classError) {
+    classSelect.innerHTML = '<option value="">Class Error</option>';
+    return;
+  }
+
+  classSelect.innerHTML = '<option value="">All Classes</option>';
+
+  (classes || []).forEach(c => {
+    const option = document.createElement("option");
+    option.value = c.id;
+    option.textContent = c.name;
+    classSelect.appendChild(option);
+  });
+}
+
+async function loadOutstandingReport() {
+  const institutionId =
+    document.getElementById("dueReportInstitution").value;
+
+  const sessionId =
+    document.getElementById("dueReportSession").value;
+
+  const classId =
+    document.getElementById("dueReportClass").value;
+
+  const result =
+    document.getElementById("outstandingReportResult");
+
+  if (!sessionId) {
+    result.innerHTML = "कृपया Academic Session चुनें।";
+    return;
+  }
+
+  result.innerHTML = "Loading Outstanding Report...";
+
+  let chargeQuery = db
+    .from("student_charges")
+    .select("id,student_id,amount,description,fee_head_id")
+    .eq("institution_id", institutionId)
+    .eq("session_id", sessionId);
+
+  const { data: charges, error: chargeError } = await chargeQuery;
+
+  if (chargeError) {
+    result.innerHTML = "Charge Error: " + chargeError.message;
+    return;
+  }
+
+  const { data: students, error: studentError } = await db
+    .from("students")
+    .select("id,admission_no,full_name,class_course_id")
+    .eq("institution_id", institutionId);
+
+  if (studentError) {
+    result.innerHTML = "Student Error: " + studentError.message;
+    return;
+  }
+
+  const { data: allocations, error: allocationError } = await db
+    .from("payment_allocations")
+    .select("charge_id,amount")
+    .eq("institution_id", institutionId);
+
+  if (allocationError) {
+    result.innerHTML = "Payment Error: " + allocationError.message;
+    return;
+  }
+
+  const paidMap = {};
+  (allocations || []).forEach(a => {
+    paidMap[a.charge_id] =
+      (paidMap[a.charge_id] || 0) + Number(a.amount || 0);
+  });
+
+  const studentMap = {};
+  (students || []).forEach(s => {
+    studentMap[s.id] = s;
+  });
+
+  const { data: classData, error: classesError } = await db
+    .from("classes_courses")
+    .select("id,name")
+    .eq("institution_id", institutionId);
+
+  if (classesError) {
+    result.innerHTML = "Class Error: " + classesError.message;
+    return;
+  }
+
+  const classMap = {};
+  (classData || []).forEach(c => {
+    classMap[c.id] = c.name;
+  });
+
+  const dueRows = [];
+  let totalDue = 0;
+
+  (charges || []).forEach(c => {
+    const student = studentMap[c.student_id];
+
+    if (!student) return;
+    if (classId && student.class_course_id !== classId) return;
+
+    const paid = paidMap[c.id] || 0;
+    const balance = Math.max(0, Number(c.amount) - paid);
+
+    if (balance > 0) {
+      totalDue += balance;
+
+      dueRows.push({
+        admission: student.admission_no,
+        name: student.full_name,
+        className: classMap[student.class_course_id] || "",
+        fee: Number(c.amount),
+        paid: paid,
+        due: balance
+      });
+    }
+  });
+
+  let classSummary = {};
+
+  dueRows.forEach(r => {
+    const key = r.className || "Other";
+    classSummary[key] = (classSummary[key] || 0) + r.due;
+  });
+
+  let html = `
+    <h3>Total Outstanding: ₹${totalDue.toFixed(2)}</h3>
+    <p>Total Due Entries: ${dueRows.length}</p>
+
+    <h3>Class-wise Outstanding</h3>
+    <div style="overflow-x:auto;">
+    <table border="1" cellpadding="8" style="width:100%;border-collapse:collapse;">
+      <tr><th>Class</th><th>Outstanding Amount</th></tr>
+  `;
+
+  Object.keys(classSummary).forEach(name => {
+    html += `<tr><td>${name}</td>
+      <td>₹${classSummary[name].toFixed(2)}</td></tr>`;
+  });
+
+  html += `
+    </table>
+    </div>
+    <h3>Student-wise Due List</h3>
+    <div style="overflow-x:auto;">
+    <table border="1" cellpadding="8" style="width:100%;border-collapse:collapse;">
+      <tr>
+        <th>Admission No.</th>
+        <th>Student</th>
+        <th>Class</th>
+        <th>Total Fee</th>
+        <th>Paid</th>
+        <th>Balance Due</th>
+      </tr>
+  `;
+
+  dueRows.forEach(r => {
+    html += `
+      <tr>
+        <td>${r.admission}</td>
+        <td>${r.name}</td>
+        <td>${r.className}</td>
+        <td>₹${r.fee.toFixed(2)}</td>
+        <td>₹${r.paid.toFixed(2)}</td>
+        <td>₹${r.due.toFixed(2)}</td>
+      </tr>
+    `;
+  });
+
+  html += `
+    </table>
+    </div>
+    <br>
+    <button onclick="printOutstandingReport()">Print Report</button>
+    <button onclick="exportOutstandingCSV()">Export Excel (CSV)</button>
+  `;
+
+  result.innerHTML = html;
+  window.outstandingReportRows = dueRows;
+}
+
+function printOutstandingReport() {
+  const content =
+    document.getElementById("outstandingReportResult").innerHTML;
+
+  const w = window.open("", "_blank");
+  if (!w) {
+    alert("Popup allow करें।");
+    return;
+  }
+
+  w.document.write(`
+    <html><head><title>Outstanding Fee Report</title>
+    <style>
+      body{font-family:Arial;padding:20px}
+      table{width:100%;border-collapse:collapse}
+      th,td{border:1px solid #333;padding:7px}
+      button{display:none}
+    </style></head><body>${content}</body></html>
+  `);
+
+  w.document.close();
+  w.print();
+}
+
+function exportOutstandingCSV() {
+  const rows = window.outstandingReportRows || [];
+
+  if (!rows.length) {
+    alert("पहले Outstanding Report Generate करें।");
+    return;
+  }
+
+  const headers = [
+    "Admission No",
+    "Student",
+    "Class",
+    "Total Fee",
+    "Paid",
+    "Balance Due"
+  ];
+
+  const csv = [
+    headers.join(","),
+    ...rows.map(r => [
+      r.admission,
+      r.name,
+      r.className,
+      r.fee,
+      r.paid,
+      r.due
+    ].map(v => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(","))
+  ].join("\n");
+
+  const blob = new Blob(["\uFEFF" + csv], {
+    type: "text/csv;charset=utf-8;"
+  });
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Ratan_Outstanding_Fee_Report.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+initOutstandingReport();
+</script>
+<div id="whatsappReminder" style="background:white;padding:18px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>WhatsApp Fee Reminder</h2>
+
+  <label>Institution</label>
+  <select id="waInstitution" style="width:100%;padding:10px;">
+    <option value="62431d2f-b277-4a9b-abd2-0c37ed1cdfb3">
+      Ratan Public School
+    </option>
+  </select>
+
+  <label>Student</label>
+  <select id="waStudent" style="width:100%;padding:10px;">
+    <option value="">Loading Students...</option>
+  </select>
+
+  <br><br>
+  <button onclick="loadWhatsAppDue()" style="padding:12px;">
+    Show Outstanding Fees
+  </button>
+
+  <div id="waReminderResult" style="margin-top:20px;"></div>
+</div>
+<script>
+async function initWhatsAppReminder() {
+  const studentSelect = document.getElementById("waStudent");
+
+  // Add Academic Session selector
+  const sessionSelect = document.createElement("select");
+  sessionSelect.id = "waSession";
+  sessionSelect.style.cssText = "width:100%;padding:10px;margin:10px 0;";
+
+  const studentLabel = document.createElement("p");
+  studentLabel.textContent = "Academic Session";
+
+  studentSelect.parentNode.insertBefore(studentLabel, studentSelect);
+  studentSelect.parentNode.insertBefore(sessionSelect, studentSelect);
+
+  const institutionId =
+    document.getElementById("waInstitution").value;
+
+  const { data: sessions, error: sessionError } = await db
+    .from("academic_sessions")
+    .select("id,session_name")
+    .eq("institution_id", institutionId)
+    .eq("active", true);
+
+  if (sessionError) {
+    sessionSelect.innerHTML = '<option value="">Session Error</option>';
+    return;
+  }
+
+  sessionSelect.innerHTML = '<option value="">Select Session</option>';
+
+  (sessions || []).forEach(s => {
+    const option = document.createElement("option");
+    option.value = s.id;
+    option.textContent = s.session_name;
+    sessionSelect.appendChild(option);
+  });
+
+  const { data: students, error } = await db
+    .from("students")
+    .select("id,admission_no,full_name,mobile,guardian_mobile")
+    .eq("institution_id", institutionId)
+    .eq("active", true)
+    .order("full_name");
+
+  if (error) {
+    studentSelect.innerHTML = '<option value="">Student Error</option>';
+    return;
+  }
+
+  studentSelect.innerHTML = '<option value="">Select Student</option>';
+
+  (students || []).forEach(s => {
+    const option = document.createElement("option");
+    option.value = s.id;
+    option.textContent = s.admission_no + " - " + s.full_name;
+    studentSelect.appendChild(option);
+  });
+}
+
+async function loadWhatsAppDue() {
+  const institutionId =
+    document.getElementById("waInstitution").value;
+
+  const sessionId =
+    document.getElementById("waSession").value;
+
+  const studentId =
+    document.getElementById("waStudent").value;
+
+  const result =
+    document.getElementById("waReminderResult");
+
+  if (!sessionId || !studentId) {
+    result.textContent = "कृपया Session और Student चुनें।";
+    return;
+  }
+
+  result.textContent = "Loading Outstanding Fees...";
+
+  const { data: student, error: studentError } = await db
+    .from("students")
+    .select("id,admission_no,full_name,mobile,guardian_mobile")
+    .eq("id", studentId)
+    .eq("institution_id", institutionId)
+    .single();
+
+  if (studentError || !student) {
+    result.textContent = "Student नहीं मिला।";
+    return;
+  }
+
+  const { data: charges, error: chargeError } = await db
+    .from("student_charges")
+    .select("id,amount")
+    .eq("institution_id", institutionId)
+    .eq("student_id", studentId)
+    .eq("session_id", sessionId);
+
+  if (chargeError) {
+    result.textContent = "Fee Error: " + chargeError.message;
+    return;
+  }
+
+  const chargeIds = (charges || []).map(c => c.id);
+
+  let allocations = [];
+
+  if (chargeIds.length) {
+    const { data, error } = await db
+      .from("payment_allocations")
+      .select("charge_id,amount")
+      .eq("institution_id", institutionId)
+      .in("charge_id", chargeIds);
+
+    if (error) {
+      result.textContent = "Payment Error: " + error.message;
+      return;
+    }
+
+    allocations = data || [];
+  }
+
+  const paidMap = {};
+
+  allocations.forEach(a => {
+    paidMap[a.charge_id] =
+      (paidMap[a.charge_id] || 0) + Number(a.amount || 0);
+  });
+
+  const totalFee = (charges || []).reduce(
+    (sum, c) => sum + Number(c.amount || 0), 0
+  );
+
+  const totalPaid = allocations.reduce(
+    (sum, a) => sum + Number(a.amount || 0), 0
+  );
+
+  const balance = Math.max(0, totalFee - totalPaid);
+
+  const phone = String(
+    student.guardian_mobile || student.mobile || ""
+  ).replace(/\D/g, "");
+
+  let message =
+    "Dear Parent,\n\n" +
+    "Student: " + student.full_name + "\n" +
+    "Admission No: " + student.admission_no + "\n" +
+    "Academic Session: " +
+    document.getElementById("waSession").selectedOptions[0].text +
+    "\n\n" +
+    "Total Fee: Rs. " + totalFee.toFixed(2) + "\n" +
+    "Paid Fee: Rs. " + totalPaid.toFixed(2) + "\n" +
+    "Balance Due: Rs. " + balance.toFixed(2) + "\n\n" +
+    "Kindly deposit the pending school fee. Thank you.\n\n" +
+    "RATAN PUBLIC SCHOOL\n" +
+    "Karai (Surwaya), Shivpuri\n" +
+    "Mobile: 94065 85209";
+
+  result.innerHTML = "";
+
+  const summary = document.createElement("div");
+  summary.textContent =
+    "Student: " + student.full_name +
+    " | Total Due: ₹" + balance.toFixed(2);
+  result.appendChild(summary);
+
+  const preview = document.createElement("textarea");
+  preview.value = message;
+  preview.readOnly = true;
+  preview.style.cssText =
+    "width:100%;height:220px;padding:10px;margin-top:12px;";
+  result.appendChild(preview);
+
+  const button = document.createElement("button");
+  button.textContent = "Open WhatsApp & Send Reminder";
+  button.style.cssText = "padding:12px;margin-top:10px;";
+
+  button.onclick = function() {
+    if (!phone) {
+      alert("इस विद्यार्थी का Mobile या Guardian Mobile Number उपलब्ध नहीं है।");
+      return;
+    }
+
+    let whatsappNumber = phone;
+
+    if (whatsappNumber.length === 10) {
+      whatsappNumber = "91" + whatsappNumber;
+    }
+
+    if (whatsappNumber.length < 11) {
+      alert("Mobile Number सही नहीं है। कृपया विद्यार्थी का नंबर जाँचें।");
+      return;
+    }
+
+    const url =
+      "https://wa.me/" + whatsappNumber +
+      "?text=" + encodeURIComponent(message);
+
+    window.open(url, "_blank");
+  };
+
+  result.appendChild(button);
+}
+
+initWhatsAppReminder();
+</script>
+<div id="ratanGroupDashboard" style="background:white;padding:20px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>RATAN GROUP - SUPER ADMIN DASHBOARD</h2>
+
+  <button onclick="loadGroupDashboard()" style="padding:12px;">
+    Refresh Group Dashboard
+  </button>
+
+  <div id="groupDashboardResult" style="margin-top:20px;">
+    Dashboard Loading...
+  </div>
+</div>
+<script>
+async function loadGroupDashboard() {
+  const box = document.getElementById("groupDashboardResult");
+  box.innerHTML = "Loading... Please wait.";
+
+  try {
+    const [instRes, payRes, chargeRes, allocRes, studentRes] =
+      await Promise.all([
+        db.from("institutions").select("id,name"),
+        db.from("payments").select("institution_id,amount"),
+        db.from("student_charges").select("id,institution_id,amount"),
+        db.from("payment_allocations").select("charge_id,amount"),
+        db.from("students").select("id,institution_id").eq("active", true)
+      ]);
+
+    const results = [instRes, payRes, chargeRes, allocRes, studentRes];
+    const failed = results.find(r => r.error);
+    if (failed) throw failed.error;
+
+    const institutions = instRes.data || [];
+    console.log("Institution Result:", instRes);
+console.log("Current User:", await db.auth.getUser());
+    const payments = payRes.data || [];
+    const charges = chargeRes.data || [];
+    const allocations = allocRes.data || [];
+    const students = studentRes.data || [];
+
+    const paidByCharge = {};
+    allocations.forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    let totalCollection = 0;
+    let totalOutstanding = 0;
+    let totalStudents = 0;
+
+    const rows = institutions.map(inst => {
+      const collection = payments
+        .filter(p => p.institution_id === inst.id)
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+      const outstanding = charges
+        .filter(c => c.institution_id === inst.id)
+        .reduce((sum, c) =>
+          sum + Math.max(0, Number(c.amount || 0) -
+            (paidByCharge[c.id] || 0)), 0);
+
+      const studentCount = students
+        .filter(s => s.institution_id === inst.id).length;
+
+      totalCollection += collection;
+      totalOutstanding += outstanding;
+      totalStudents += studentCount;
+
+      return `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>₹${collection.toLocaleString("en-IN")}</td>
+          <td>₹${outstanding.toLocaleString("en-IN")}</td>
+          <td>${studentCount}</td>
+        </tr>`;
+    }).join("");
+
+    box.innerHTML = `
+      <h3>Total Collection: ₹${totalCollection.toLocaleString("en-IN")}</h3>
+      <h3>Total Outstanding: ₹${totalOutstanding.toLocaleString("en-IN")}</h3>
+      <h3>Total Active Students: ${totalStudents}</h3>
+      <h3>Institutions: ${institutions.length}</h3>
+      <div style="overflow-x:auto;">
+        <table border="1" cellpadding="10" cellspacing="0"
+          style="border-collapse:collapse;width:100%;">
+          <thead>
+            <tr>
+              <th>Institution</th>
+              <th>Collection</th>
+              <th>Outstanding</th>
+              <th>Students</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  } catch (error) {
+    console.error("Group Dashboard Error:", error);
+    box.innerHTML =
+      "Dashboard Error: " + escapeGroupText(error.message || "Unknown error");
+  }
+}
+
+function escapeGroupText(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  })[ch]);
+}
+</script>
+<div id="institutionDetailedReport" style="background:white;padding:20px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>Institution-wise Detailed Report</h2>
+
+  <label>Select Institution</label>
+  <select id="detailInstitution" style="width:100%;padding:10px;margin:10px 0;">
+    <option value="">Loading Institutions...</option>
+  </select>
+
+  <label>From Date</label>
+  <input type="date" id="detailFromDate" style="width:100%;padding:10px;margin:8px 0;">
+
+  <label>To Date</label>
+  <input type="date" id="detailToDate" style="width:100%;padding:10px;margin:8px 0;">
+
+  <button onclick="loadInstitutionDetailedReport()" style="padding:12px;">
+    Generate Detailed Report
+  </button>
+<button onclick="exportInstitutionReport()" style="padding:12px;margin:8px;">
+  Download Excel Report
+</button>
+  <div id="institutionDetailedResult" style="margin-top:20px;">
+    Select Institution and Generate Report.
+  </div>
+</div>
+<script>
+async function initInstitutionDetailedReport() {
+  const select = document.getElementById("detailInstitution");
+
+  if (!select) return;
+
+  try {
+    const result = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    console.log("Institution Dropdown Result:", result);
+
+    if (result.error) {
+      throw result.error;
+    }
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    result.data.forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    console.error("Institution Dropdown Error:", error);
+    select.innerHTML = '<option value="">Loading Error</option>';
+    alert("Institution Error: " + error.message);
+  }
+}
+
+window.addEventListener("load", initInstitutionDetailedReport);
+</script>
+<script>
+async function loadInstitutionDetailedReport() {
+  const box = document.getElementById("institutionDetailedResult");
+  const institutionId = document.getElementById("detailInstitution").value;
+  const fromDate = document.getElementById("detailFromDate").value;
+  const toDate = document.getElementById("detailToDate").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  if (fromDate && toDate && fromDate > toDate) {
+    alert("From Date cannot be after To Date");
+    return;
+  }
+
+  box.innerHTML = "Generating Report...";
+
+  try {
+    let query = db
+      .from("payments")
+      .select("id,amount,payment_date,payment_mode,receipt_no")
+      .eq("institution_id", institutionId)
+      .order("payment_date", { ascending: true });
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const payments = data || [];
+    const total = payments.reduce(
+      (sum, p) => sum + Number(p.amount || 0), 0
+    );
+
+    const modes = {};
+    payments.forEach(p => {
+      const mode = p.payment_mode || "Other";
+      modes[mode] = (modes[mode] || 0) + Number(p.amount || 0);
+    });
+
+    let html = `
+      <h3>Total Collection: ₹${total.toLocaleString("en-IN")}</h3>
+      <h3>Total Transactions: ${payments.length}</h3>
+      <h3>Payment Mode Summary</h3>
+      <ul>
+        ${Object.entries(modes).map(([mode, amount]) =>
+          `<li>${escapeGroupText(mode)}: ₹${amount.toLocaleString("en-IN")}</li>`
+        ).join("")}
+      </ul>
+      <h3>Transaction Details</h3>
+      <div style="overflow-x:auto">
+      <table border="1" cellpadding="8" style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Date</th><th>Receipt No.</th><th>Mode</th><th>Amount</th>
+        </tr>
+        ${payments.map(p => `
+          <tr>
+            <td>${escapeGroupText(p.payment_date)}</td>
+            <td>${escapeGroupText(p.receipt_no)}</td>
+            <td>${escapeGroupText(p.payment_mode)}</td>
+            <td>₹${Number(p.amount || 0).toLocaleString("en-IN")}</td>
+          </tr>
+        `).join("")}
+      </table></div>`;
+
+    box.innerHTML = html;
+
+  } catch (error) {
+    console.error("Detailed Report Error:", error);
+    box.innerHTML = "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
+<div id="institutionOutstandingPanel" style="background:white;padding:20px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>Institution-wise Outstanding Fees Report</h2>
+<button onclick="exportInstitutionOutstanding()" style="padding:12px;margin:8px;">
+  Download Outstanding Excel
+</button>
+  <label>Select Institution</label>
+  <select id="outstandingInstitution" style="width:100%;padding:10px;margin:10px 0;">
+    <option value="">Select Institution</option>
+  </select>
+
+  <button onclick="loadInstitutionOutstandingReport()" style="padding:12px;">
+    Generate Outstanding Report
+  </button>
+
+  <div id="institutionOutstandingResult" style="margin-top:20px;">
+    Select Institution and Generate Report.
+  </div>
+</div>
+<script>
+async function initInstitutionOutstanding() {
+  const select = document.getElementById("outstandingInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    console.error("Outstanding Institution Error:", error);
+    select.innerHTML = '<option value="">Loading Error</option>';
+  }
+}
+
+window.addEventListener("load", initInstitutionOutstanding);
+</script>
+<script>
+async function loadInstitutionOutstandingReport() {
+  const box = document.getElementById("institutionOutstandingResult");
+  const institutionId = document.getElementById("outstandingInstitution").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  box.innerHTML = "Loading Outstanding Report...";
+
+  try {
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,student_id,amount,description,fee_head_id,session_id")
+      .eq("institution_id", institutionId);
+
+    if (chargeError) throw chargeError;
+
+    const chargeRows = charges || [];
+    const chargeIds = chargeRows.map(c => c.id);
+
+    let allocations = [];
+
+    if (chargeIds.length) {
+      const { data, error } = await db
+        .from("payment_allocations")
+        .select("charge_id,amount")
+        .in("charge_id", chargeIds);
+
+      if (error) throw error;
+      allocations = data || [];
+    }
+
+    const paidByCharge = {};
+    allocations.forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const studentIds = [...new Set(chargeRows.map(c => c.student_id))];
+    let students = [];
+
+    if (studentIds.length) {
+      const { data, error } = await db
+        .from("students")
+        .select("id,full_name,admission_no,class_course_id")
+        .in("id", studentIds);
+
+      if (error) throw error;
+      students = data || [];
+    }
+
+    const studentMap = {};
+    students.forEach(s => studentMap[s.id] = s);
+
+    const dueByStudent = {};
+
+    chargeRows.forEach(c => {
+      const due = Math.max(0,
+        Number(c.amount || 0) - (paidByCharge[c.id] || 0)
+      );
+
+      if (!due) return;
+
+      const student = studentMap[c.student_id];
+      if (!student) return;
+
+      if (!dueByStudent[c.student_id]) {
+        dueByStudent[c.student_id] = {
+          name: student.full_name,
+          admission: student.admission_no,
+          due: 0,
+          charges: 0
+        };
+      }
+
+      dueByStudent[c.student_id].due += due;
+      dueByStudent[c.student_id].charges++;
+    });
+
+    const rows = Object.values(dueByStudent);
+    const totalDue = rows.reduce((sum, s) => sum + s.due, 0);
+
+    box.innerHTML = `
+      <h3>Total Outstanding: ₹${totalDue.toLocaleString("en-IN")}</h3>
+      <h3>Students with Due: ${rows.length}</h3>
+      <div style="overflow-x:auto">
+        <table border="1" cellpadding="8"
+          style="border-collapse:collapse;width:100%">
+          <tr>
+            <th>Admission No.</th>
+            <th>Student Name</th>
+            <th>Due Amount</th>
+            <th>Pending Charges</th>
+          </tr>
+          ${rows.map(s => `
+            <tr>
+              <td>${escapeGroupText(s.admission)}</td>
+              <td>${escapeGroupText(s.name)}</td>
+              <td>₹${s.due.toLocaleString("en-IN")}</td>
+              <td>${s.charges}</td>
+            </tr>
+          `).join("")}
+        </table>
+      </div>
+    `;
+
+  } catch (error) {
+    console.error("Outstanding Report Error:", error);
+    alert("Report Error: " + error.message);
+    box.innerHTML = "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
+<div id="classOutstandingPanel" style="background:white;padding:20px;margin:15px 0;border:1px solid #ddd;border-radius:10px;">
+  <h2>Class / Course-wise Outstanding Report</h2>
+
+  <label>Select Institution</label>
+  <select id="classOutstandingInstitution" style="width:100%;padding:10px;margin:10px 0;">
+    <option value="">Select Institution</option>
+  </select>
+
+  <button onclick="loadClassOutstandingReport()" style="padding:12px;">
+    Generate Class-wise Report
+  </button>
+
+<button type="button" onclick="exportClassOutstanding();">
+  Download Class-wise Excel
+</button>
+
+  <div id="classOutstandingResult" style="margin-top:20px;">
+    Select Institution and Generate Report.
+  </div>
+</div>
+<script>
+async function initClassOutstandingInstitution() {
+  const select = document.getElementById("classOutstandingInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    console.error("Class Institution Error:", error);
+    select.innerHTML = '<option value="">Loading Error</option>';
+    alert("Institution Error: " + error.message);
+  }
+}
+
+initClassOutstandingInstitution();
+</script>
+<script>
+async function loadClassOutstandingReport() {
+  const box = document.getElementById("classOutstandingResult");
+  const institutionId =
+    document.getElementById("classOutstandingInstitution").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  box.innerHTML = "Generating Class-wise Report...";
+
+  try {
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,student_id,amount")
+      .eq("institution_id", institutionId);
+
+    if (chargeError) throw chargeError;
+
+    const chargeRows = charges || [];
+    const chargeIds = chargeRows.map(c => c.id);
+
+    let allocations = [];
+
+    if (chargeIds.length) {
+      const { data, error } = await db
+        .from("payment_allocations")
+        .select("charge_id,amount")
+        .in("charge_id", chargeIds);
+
+      if (error) throw error;
+      allocations = data || [];
+    }
+
+    const paidByCharge = {};
+    allocations.forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const studentIds = [...new Set(chargeRows.map(c => c.student_id))];
+    let students = [];
+
+    if (studentIds.length) {
+      const { data, error } = await db
+        .from("students")
+        .select("id,full_name,class_course_id")
+        .in("id", studentIds);
+
+      if (error) throw error;
+      students = data || [];
+    }
+
+    const { data: classes, error: classError } = await db
+      .from("classes_courses")
+      .select("id,name")
+      .eq("institution_id", institutionId);
+
+    if (classError) throw classError;
+
+    const classMap = {};
+    (classes || []).forEach(c => classMap[c.id] = c.name);
+
+    const studentMap = {};
+    students.forEach(s => studentMap[s.id] = s);
+
+    const summary = {};
+
+    chargeRows.forEach(c => {
+      const student = studentMap[c.student_id];
+      if (!student) return;
+
+      const due = Math.max(
+        0,
+        Number(c.amount || 0) - (paidByCharge[c.id] || 0)
+      );
+
+      if (due <= 0) return;
+
+      const classId = student.class_course_id || "unknown";
+      const className = classMap[classId] || "Class Not Assigned";
+
+      if (!summary[classId]) {
+        summary[classId] = {
+          name: className,
+          students: new Set(),
+          due: 0
+        };
+      }
+
+      summary[classId].students.add(student.id);
+      summary[classId].due += due;
+    });
+
+    const rows = Object.values(summary);
+    const totalDue = rows.reduce((sum, r) => sum + r.due, 0);
+
+    box.innerHTML = `
+      <h3>Total Outstanding: ₹${totalDue.toLocaleString("en-IN")}</h3>
+      <h3>Classes / Courses with Due: ${rows.length}</h3>
+      <div style="overflow-x:auto">
+        <table border="1" cellpadding="8"
+          style="border-collapse:collapse;width:100%">
+          <tr>
+            <th>Class / Course</th>
+            <th>Students with Due</th>
+            <th>Total Outstanding</th>
+          </tr>
+          ${rows.map(r => `
+            <tr>
+              <td>${escapeGroupText(r.name)}</td>
+              <td>${r.students.size}</td>
+              <td>₹${r.due.toLocaleString("en-IN")}</td>
+            </tr>
+          `).join("")}
+        </table>
+      </div>
+    `;
+
+  } catch (error) {
+    console.error("Class Outstanding Error:", error);
+    box.innerHTML = "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
+<script>
+async function exportInstitutionReport() {
+  const institutionId =
+    document.getElementById("detailInstitution").value;
+  const fromDate = document.getElementById("detailFromDate").value;
+  const toDate = document.getElementById("detailToDate").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("payment_date,receipt_no,payment_mode,amount")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Payment Date", "Receipt No", "Payment Mode", "Amount"]
+    ];
+
+    (data || []).forEach(p => {
+      rows.push([
+        p.payment_date,
+        p.receipt_no,
+        p.payment_mode,
+        Number(p.amount || 0)
+      ]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Institution_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    alert("Excel-compatible report downloaded successfully!");
+
+  } catch (error) {
+    console.error("Export Error:", error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
+<script>
+async function exportInstitutionOutstanding() {
+  const institutionId =
+    document.getElementById("outstandingInstitution").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,student_id,amount,description")
+      .eq("institution_id", institutionId);
+
+    if (chargeError) throw chargeError;
+
+    const chargeRows = charges || [];
+    const chargeIds = chargeRows.map(c => c.id);
+
+    let allocations = [];
+
+    if (chargeIds.length) {
+      const { data, error } = await db
+        .from("payment_allocations")
+        .select("charge_id,amount")
+        .in("charge_id", chargeIds);
+
+      if (error) throw error;
+      allocations = data || [];
+    }
+
+    const paidByCharge = {};
+    allocations.forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const studentIds = [...new Set(chargeRows.map(c => c.student_id))];
+    let students = [];
+
+    if (studentIds.length) {
+      const { data, error } = await db
+        .from("students")
+        .select("id,full_name,admission_no")
+        .in("id", studentIds);
+
+      if (error) throw error;
+      students = data || [];
+    }
+
+    const studentMap = {};
+    students.forEach(s => studentMap[s.id] = s);
+
+    const dueByStudent = {};
+
+    chargeRows.forEach(c => {
+      const due = Math.max(
+        0,
+        Number(c.amount || 0) - (paidByCharge[c.id] || 0)
+      );
+
+      if (due <= 0) return;
+
+      const student = studentMap[c.student_id];
+      if (!student) return;
+
+      if (!dueByStudent[c.student_id]) {
+        dueByStudent[c.student_id] = {
+          name: student.full_name,
+          admission: student.admission_no,
+          due: 0
+        };
+      }
+
+      dueByStudent[c.student_id].due += due;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      [],
+      ["Admission No", "Student Name", "Outstanding Amount"]
+    ];
+
+    Object.values(dueByStudent).forEach(s => {
+      rows.push([s.admission, s.name, s.due]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Outstanding_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    alert("Outstanding Excel Report downloaded!");
+
+  } catch (error) {
+    console.error("Outstanding Export Error:", error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
+<script>
+async function exportClassOutstanding() {
+  try {
+    const institutionId = document.getElementById("classOutstandingInstitution").value;
+
+    if (!institutionId) {
+      alert("Please select an institution");
+      return;
+    }
+
+    const { data: inst, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,student_id,amount")
+      .eq("institution_id", institutionId);
+
+    if (chargeError) throw chargeError;
+
+    const chargeIds = (charges || []).map(c => c.id);
+    let allocations = [];
+
+    if (chargeIds.length) {
+      const { data, error } = await db
+        .from("payment_allocations")
+        .select("charge_id,amount")
+        .in("charge_id", chargeIds);
+
+      if (error) throw error;
+      allocations = data || [];
+    }
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,class_course_id")
+      .eq("institution_id", institutionId);
+
+    if (studentError) throw studentError;
+
+    const { data: classes, error: classError } = await db
+      .from("classes_courses")
+      .select("id,name")
+      .eq("institution_id", institutionId);
+
+    if (classError) throw classError;
+
+    const paid = {};
+    allocations.forEach(a => {
+      paid[a.charge_id] = (paid[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const totals = {};
+
+    (charges || []).forEach(c => {
+      const due = Math.max(0, Number(c.amount || 0) - (paid[c.id] || 0));
+      if (due <= 0) return;
+
+      const student = (students || []).find(s => s.id === c.student_id);
+      const classId = student?.class_course_id;
+      const className = (classes || []).find(x => x.id === classId)?.name || "Other";
+
+      if (!totals[className]) {
+        totals[className] = { students: new Set(), due: 0 };
+      }
+
+      totals[className].students.add(c.student_id);
+      totals[className].due += due;
+    });
+
+    const rows = [
+      ["Institution", "Class/Course", "Students With Due", "Outstanding Amount"]
+    ];
+
+    Object.entries(totals).forEach(([name, item]) => {
+      rows.push([inst.name, name, item.students.size, item.due.toFixed(2)]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value => '"' + String(value).replace(/"/g, '""') + '"').join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "Ratan_Classwise_Outstanding_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Class-wise Outstanding Excel Report downloaded!");
+  } catch (error) {
+    console.error("Class Export Error:", error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
+<div id="classCollectionPanel" style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+  <h2>Class-wise Fee Collection Report</h2>
+
+  <label>Select Institution</label>
+  <select id="classCollectionInstitution">
+    <option value="">Select Institution</option>
+  </select>
+
+  <br><br>
+
+  <label>From Date</label>
+  <input type="date" id="classCollectionFrom">
+
+  <br><br>
+
+  <label>To Date</label>
+  <input type="date" id="classCollectionTo">
+
+  <br><br>
+
+  <button onclick="loadClassCollectionReport()">
+    Generate Class-wise Collection
+  </button>
+
+<br><br>
+<button onclick="exportClassCollection()">
+  Download Class-wise Collection Excel
+</button>
+  
+  <div id="classCollectionResult"></div>
+</div>
+<script>
+async function initClassCollectionInstitution() {
+  const select = document.getElementById("classCollectionInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    alert("Institution Loading Error: " + error.message);
+  }
+}
+
+initClassCollectionInstitution();
+</script>
+<script>
+async function loadClassCollectionReport() {
+  const institutionId =
+    document.getElementById("classCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("classCollectionFrom").value;
+  const toDate =
+    document.getElementById("classCollectionTo").value;
+  const resultBox =
+    document.getElementById("classCollectionResult");
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  resultBox.innerHTML = "Loading report...";
+
+  try {
+    const { data: payments, error: paymentError } = await db
+      .from("payments")
+      .select("student_id,amount,payment_date")
+      .eq("institution_id", institutionId)
+      .gte("payment_date", fromDate || "2000-01-01")
+      .lte("payment_date", toDate || "2099-12-31");
+
+    if (paymentError) throw paymentError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,class_course_id")
+      .eq("institution_id", institutionId);
+
+    if (studentError) throw studentError;
+
+    const { data: classes, error: classError } = await db
+      .from("classes_courses")
+      .select("id,name")
+      .eq("institution_id", institutionId);
+
+    if (classError) throw classError;
+
+    const studentMap = {};
+    (students || []).forEach(s => {
+      studentMap[s.id] = s.class_course_id;
+    });
+
+    const classMap = {};
+    (classes || []).forEach(c => {
+      classMap[c.id] = c.name;
+    });
+
+    const totals = {};
+    let grandTotal = 0;
+
+    (payments || []).forEach(p => {
+      const classId = studentMap[p.student_id];
+      const className = classMap[classId] || "Other";
+      const amount = Number(p.amount || 0);
+
+      if (!totals[className]) {
+        totals[className] = { amount: 0, transactions: 0 };
+      }
+
+      totals[className].amount += amount;
+      totals[className].transactions += 1;
+      grandTotal += amount;
+    });
+
+    let html = `
+      <h3>Class-wise Collection Summary</h3>
+      <h3>Total Collection: ₹${grandTotal.toFixed(2)}</h3>
+      <table border="1" cellpadding="8" style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Class/Course</th>
+          <th>Transactions</th>
+          <th>Collection</th>
+        </tr>
+    `;
+
+    Object.entries(totals).forEach(([name, item]) => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(name)}</td>
+          <td>${item.transactions}</td>
+          <td>₹${item.amount.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table>";
+
+    resultBox.innerHTML = html;
+
+  } catch (error) {
+    resultBox.innerHTML = "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
+<script>
+async function exportClassCollection() {
+  const institutionId =
+    document.getElementById("classCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("classCollectionFrom").value;
+  const toDate =
+    document.getElementById("classCollectionTo").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("student_id,amount,payment_date")
+      .eq("institution_id", institutionId);
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data: payments, error: paymentError } = await query;
+    if (paymentError) throw paymentError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,class_course_id")
+      .eq("institution_id", institutionId);
+
+    if (studentError) throw studentError;
+
+    const { data: classes, error: classError } = await db
+      .from("classes_courses")
+      .select("id,name")
+      .eq("institution_id", institutionId);
+
+    if (classError) throw classError;
+
+    const studentMap = {};
+    (students || []).forEach(s => {
+      studentMap[s.id] = s.class_course_id;
+    });
+
+    const classMap = {};
+    (classes || []).forEach(c => {
+      classMap[c.id] = c.name;
+    });
+
+    const totals = {};
+
+    (payments || []).forEach(p => {
+      const className =
+        classMap[studentMap[p.student_id]] || "Other";
+
+      if (!totals[className]) {
+        totals[className] = { amount: 0, transactions: 0 };
+      }
+
+      totals[className].amount += Number(p.amount || 0);
+      totals[className].transactions += 1;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Class/Course", "Transactions", "Collection Amount"]
+    ];
+
+    Object.entries(totals).forEach(([name, item]) => {
+      rows.push([name, item.transactions, item.amount.toFixed(2)]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Classwise_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Class-wise Collection Excel downloaded!");
+
+  } catch (error) {
+    console.error(error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
+<div id="dailyCollectionPanel" style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+  <h2>Date-wise Daily Collection Report</h2>
+
+  <label>Select Institution</label>
+  <select id="dailyCollectionInstitution">
+    <option value="">Select Institution</option>
+  </select>
+
+  <br><br>
+
+  <label>From Date</label>
+  <input type="date" id="dailyCollectionFrom">
+
+  <br><br>
+
+  <label>To Date</label>
+  <input type="date" id="dailyCollectionTo">
+
+  <br><br>
+
+  <button onclick="loadDailyCollectionReport()">
+    Generate Daily Collection Report
+  </button>
+
+<br><br>
+<button onclick="exportDailyCollection()">
+  Download Daily Collection Excel
+</button>
+  
+  <div id="dailyCollectionResult"></div>
+</div>
+<script>
+async function initDailyCollectionInstitution() {
+  const select = document.getElementById("dailyCollectionInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    alert("Institution Loading Error: " + error.message);
+  }
+}
+
+initDailyCollectionInstitution();
+</script>
+<script>
+async function loadDailyCollectionReport() {
+  const institutionId =
+    document.getElementById("dailyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("dailyCollectionFrom").value;
+  const toDate =
+    document.getElementById("dailyCollectionTo").value;
+  const resultBox =
+    document.getElementById("dailyCollectionResult");
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  resultBox.innerHTML = "Loading report...";
+
+  try {
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode,receipt_no")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const daily = {};
+    let grandTotal = 0;
+
+    (data || []).forEach(p => {
+      const date = p.payment_date
+        ? String(p.payment_date).slice(0, 10)
+        : "Unknown";
+
+      const amount = Number(p.amount || 0);
+      const mode = (p.payment_mode || "Other").trim();
+
+      if (!daily[date]) {
+        daily[date] = {
+          total: 0,
+          transactions: 0,
+          modes: {}
+        };
+      }
+
+      daily[date].total += amount;
+      daily[date].transactions += 1;
+      daily[date].modes[mode] =
+        (daily[date].modes[mode] || 0) + amount;
+
+      grandTotal += amount;
+    });
+
+    let html = `
+      <h3>Daily Collection Summary</h3>
+      <h3>Total Collection: ₹${grandTotal.toFixed(2)}</h3>
+      <table border="1" cellpadding="7"
+        style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Date</th>
+          <th>Transactions</th>
+          <th>Total Collection</th>
+          <th>Payment Mode Summary</th>
+        </tr>
+    `;
+
+    Object.entries(daily).sort((a,b) => a[0].localeCompare(b[0]))
+      .forEach(([date, item]) => {
+        const modeText = Object.entries(item.modes)
+          .map(([mode, amount]) =>
+            `${escapeGroupText(mode)}: ₹${amount.toFixed(2)}`
+          ).join("<br>");
+
+        html += `
+          <tr>
+            <td>${escapeGroupText(date)}</td>
+            <td>${item.transactions}</td>
+            <td>₹${item.total.toFixed(2)}</td>
+            <td>${modeText}</td>
+          </tr>
+        `;
+      });
+
+    html += "</table>";
+
+    resultBox.innerHTML = html;
+
+  } catch (error) {
+    resultBox.innerHTML =
+      "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
+<script>
+async function exportDailyCollection() {
+  const institutionId =
+    document.getElementById("dailyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("dailyCollectionFrom").value;
+  const toDate =
+    document.getElementById("dailyCollectionTo").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode,receipt_no")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const daily = {};
+
+    (data || []).forEach(p => {
+      const date = p.payment_date
+        ? String(p.payment_date).slice(0, 10)
+        : "Unknown";
+      const mode = (p.payment_mode || "Other").trim();
+
+      if (!daily[date]) {
+        daily[date] = {
+          total: 0,
+          transactions: 0,
+          modes: {}
+        };
+      }
+
+      const amount = Number(p.amount || 0);
+      daily[date].total += amount;
+      daily[date].transactions += 1;
+      daily[date].modes[mode] =
+        (daily[date].modes[mode] || 0) + amount;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Date", "Transactions", "Total Collection", "Payment Mode Summary"]
+    ];
+
+    Object.entries(daily)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .forEach(([date, item]) => {
+        const modeText = Object.entries(item.modes)
+          .map(([mode, amount]) => `${mode}: ₹${amount.toFixed(2)}`)
+          .join(" | ");
+
+        rows.push([
+          date,
+          item.transactions,
+          item.total.toFixed(2),
+          modeText
+        ]);
+      });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Daily_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Daily Collection Excel downloaded!");
+
+  } catch (error) {
+    console.error(error);
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
+<div id="monthlyCollectionPanel" style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+  <h2>Month-wise Fee Collection Report</h2>
+
+  <label>Select Institution</label>
+  <select id="monthlyCollectionInstitution">
+    <option value="">Select Institution</option>
+  </select>
+
+  <br><br>
+
+  <label>From Date</label>
+  <input type="date" id="monthlyCollectionFrom">
+
+  <br><br>
+
+  <label>To Date</label>
+  <input type="date" id="monthlyCollectionTo">
+
+  <br><br>
+
+  <button onclick="loadMonthlyCollectionReport()">
+    Generate Monthly Collection Report
+  </button>
+
+<br><br>
+<button onclick="exportMonthlyCollection()">
+  Download Monthly Collection Excel
+</button>
+  
+  <div id="monthlyCollectionResult"></div>
+</div>
+<script>
+async function initMonthlyCollectionInstitution() {
+  const select = document.getElementById("monthlyCollectionInstitution");
+  if (!select) return;
+
+  try {
+    const { data, error } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (error) throw error;
+
+    select.innerHTML = '<option value="">Select Institution</option>';
+
+    (data || []).forEach(inst => {
+      select.add(new Option(inst.name, inst.id));
+    });
+
+  } catch (error) {
+    alert("Institution Loading Error: " + error.message);
+  }
+}
+
+initMonthlyCollectionInstitution();
+</script>
+<script>
+async function loadMonthlyCollectionReport() {
+  const institutionId =
+    document.getElementById("monthlyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("monthlyCollectionFrom").value;
+  const toDate =
+    document.getElementById("monthlyCollectionTo").value;
+  const resultBox =
+    document.getElementById("monthlyCollectionResult");
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  resultBox.innerHTML = "Loading report...";
+
+  try {
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const monthly = {};
+    let grandTotal = 0;
+
+    (data || []).forEach(p => {
+      const date = p.payment_date
+        ? String(p.payment_date).slice(0, 10)
+        : "";
+      if (!date) return;
+
+      const month = date.slice(0, 7);
+      const amount = Number(p.amount || 0);
+      const mode = (p.payment_mode || "Other").trim().toLowerCase();
+
+      if (!monthly[month]) {
+        monthly[month] = {
+          total: 0,
+          transactions: 0,
+          cash: 0,
+          upi: 0,
+          online: 0,
+          other: 0
+        };
+      }
+
+      monthly[month].total += amount;
+      monthly[month].transactions += 1;
+
+      if (mode.includes("cash")) {
+        monthly[month].cash += amount;
+      } else if (mode.includes("upi")) {
+        monthly[month].upi += amount;
+      } else if (mode.includes("online") || mode.includes("net")) {
+        monthly[month].online += amount;
+      } else {
+        monthly[month].other += amount;
+      }
+
+      grandTotal += amount;
+    });
+
+    let html = `
+      <h3>Monthly Collection Summary</h3>
+      <h3>Total Collection: ₹${grandTotal.toFixed(2)}</h3>
+      <div style="overflow-x:auto">
+      <table border="1" cellpadding="7"
+        style="border-collapse:collapse;width:100%">
+        <tr>
+          <th>Month</th>
+          <th>Transactions</th>
+          <th>Cash</th>
+          <th>UPI</th>
+          <th>Online</th>
+          <th>Other</th>
+          <th>Total</th>
+        </tr>
+    `;
+
+    Object.entries(monthly).sort((a,b) => a[0].localeCompare(b[0]))
+      .forEach(([month, item]) => {
+        html += `
+          <tr>
+            <td>${escapeGroupText(month)}</td>
+            <td>${item.transactions}</td>
+            <td>₹${item.cash.toFixed(2)}</td>
+            <td>₹${item.upi.toFixed(2)}</td>
+            <td>₹${item.online.toFixed(2)}</td>
+            <td>₹${item.other.toFixed(2)}</td>
+            <td>₹${item.total.toFixed(2)}</td>
+          </tr>
+        `;
+      });
+
+    html += "</table></div>";
+    resultBox.innerHTML = html;
+
+  } catch (error) {
+    resultBox.innerHTML =
+      "Report Error: " + escapeGroupText(error.message);
+  }
+}
+</script>
+<script>
+async function exportMonthlyCollection() {
+  const institutionId =
+    document.getElementById("monthlyCollectionInstitution").value;
+  const fromDate =
+    document.getElementById("monthlyCollectionFrom").value;
+  const toDate =
+    document.getElementById("monthlyCollectionTo").value;
+
+  if (!institutionId) {
+    alert("Please select an institution");
+    return;
+  }
+
+  try {
+    const { data: institution, error: instError } = await db
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .single();
+
+    if (instError) throw instError;
+
+    let query = db
+      .from("payments")
+      .select("payment_date,amount,payment_mode")
+      .eq("institution_id", institutionId)
+      .order("payment_date");
+
+    if (fromDate) query = query.gte("payment_date", fromDate);
+    if (toDate) query = query.lte("payment_date", toDate);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const monthly = {};
+
+    (data || []).forEach(p => {
+      const date = String(p.payment_date || "").slice(0, 10);
+      if (!date) return;
+
+      const month = date.slice(0, 7);
+      const amount = Number(p.amount || 0);
+      const mode = (p.payment_mode || "Other").toLowerCase();
+
+      if (!monthly[month]) {
+        monthly[month] = {
+          transactions: 0,
+          cash: 0,
+          upi: 0,
+          online: 0,
+          other: 0,
+          total: 0
+        };
+      }
+
+      const item = monthly[month];
+      item.transactions++;
+      item.total += amount;
+
+      if (mode.includes("cash")) item.cash += amount;
+      else if (mode.includes("upi")) item.upi += amount;
+      else if (mode.includes("online") || mode.includes("net"))
+        item.online += amount;
+      else item.other += amount;
+    });
+
+    const rows = [
+      ["Institution", institution.name],
+      ["From Date", fromDate || "All"],
+      ["To Date", toDate || "All"],
+      [],
+      ["Month", "Transactions", "Cash", "UPI", "Online", "Other", "Total"]
+    ];
+
+    Object.entries(monthly)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .forEach(([month, item]) => {
+        rows.push([
+          month,
+          item.transactions,
+          item.cash,
+          item.upi,
+          item.online,
+          item.other,
+          item.total
+        ]);
+      });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Monthly_Collection_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Monthly Collection Excel file downloaded successfully!");
+
+  } catch (error) {
+    alert("Export Error: " + error.message);
+  }
+}
+</script>
+<div id="feeCollectionDashboard"
+style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+
+  <h2>Ratan Group Fee Collection Dashboard</h2>
+
+  <button onclick="loadFeeCollectionDashboard()">
+    Refresh Dashboard
+  </button>
+
+  <div id="feeCollectionDashboardResult">
+    Dashboard Loading...
+  </div>
+
+</div>
+<script>
+async function loadFeeCollectionDashboard() {
+  const box = document.getElementById("feeCollectionDashboardResult");
+  box.innerHTML = "Loading Dashboard...";
+
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const today = new Date();
+    const todayStr = today.toLocaleDateString("en-CA");
+    const monthStart = todayStr.slice(0, 7) + "-01";
+
+    const { data: payments, error: payError } = await db
+      .from("payments")
+      .select("institution_id,payment_date,amount");
+
+    if (payError) throw payError;
+
+    let todayTotal = 0;
+    let monthTotal = 0;
+    let grandTotal = 0;
+
+    const institutionTotals = {};
+
+    (institutions || []).forEach(inst => {
+      institutionTotals[inst.id] = {
+        name: inst.name,
+        total: 0
+      };
+    });
+
+    (payments || []).forEach(p => {
+      const amount = Number(p.amount || 0);
+      const date = String(p.payment_date || "").slice(0, 10);
+
+      grandTotal += amount;
+
+      if (date === todayStr) todayTotal += amount;
+      if (date >= monthStart && date <= todayStr) monthTotal += amount;
+
+      if (institutionTotals[p.institution_id]) {
+        institutionTotals[p.institution_id].total += amount;
+      }
+    });
+
+    let html = `
+      <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:15px;">
+        <div style="padding:15px;background:#e8f5e9;border-radius:8px;flex:1;min-width:140px;">
+          <b>Today's Collection</b>
+          <h2>₹${todayTotal.toFixed(2)}</h2>
+        </div>
+
+        <div style="padding:15px;background:#e3f2fd;border-radius:8px;flex:1;min-width:140px;">
+          <b>This Month Collection</b>
+          <h2>₹${monthTotal.toFixed(2)}</h2>
+        </div>
+
+        <div style="padding:15px;background:#fff3e0;border-radius:8px;flex:1;min-width:140px;">
+          <b>Total Collection</b>
+          <h2>₹${grandTotal.toFixed(2)}</h2>
+        </div>
+      </div>
+
+      <h3>Institution-wise Collection</h3>
+      <div style="overflow-x:auto;">
+      <table border="1" cellpadding="8"
+        style="border-collapse:collapse;width:100%;">
+        <tr>
+          <th>Institution</th>
+          <th>Total Collection</th>
+        </tr>
+    `;
+
+    Object.values(institutionTotals).forEach(inst => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>₹${inst.total.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table></div>";
+    box.innerHTML = html;
+
+  } catch (error) {
+    box.innerHTML = "Dashboard Error: " +
+      escapeGroupText(error.message);
+  }
+}
+
+loadFeeCollectionDashboard();
+</script>
+<div id="outstandingDashboard"
+style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+
+  <h2>Ratan Group Outstanding Fees</h2>
+
+  <button onclick="loadOutstandingDashboard()">
+    Refresh Outstanding
+  </button>
+
+  <div id="outstandingDashboardResult">
+    Outstanding Loading...
+  </div>
+
+</div>
+<script>
+async function loadOutstandingDashboard() {
+  const box = document.getElementById("outstandingDashboardResult");
+  box.innerHTML = "Loading Outstanding Fees...";
+
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,institution_id,amount");
+
+    if (chargeError) throw chargeError;
+
+    const { data: allocations, error: allocationError } = await db
+      .from("payment_allocations")
+      .select("charge_id,amount");
+
+    if (allocationError) throw allocationError;
+
+    const paidByCharge = {};
+
+    (allocations || []).forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const totals = {};
+    (institutions || []).forEach(inst => {
+      totals[inst.id] = {
+        name: inst.name,
+        outstanding: 0
+      };
+    });
+
+    let grandOutstanding = 0;
+
+    (charges || []).forEach(charge => {
+      const total = Number(charge.amount || 0);
+      const paid = paidByCharge[charge.id] || 0;
+      const due = Math.max(0, total - paid);
+
+      if (totals[charge.institution_id]) {
+        totals[charge.institution_id].outstanding += due;
+      }
+
+      grandOutstanding += due;
+    });
+
+    let html = `
+      <div style="padding:15px;background:#fff3e0;border-radius:8px;margin-top:15px;">
+        <b>Total Outstanding Fees</b>
+        <h2>₹${grandOutstanding.toFixed(2)}</h2>
+      </div>
+
+      <h3>Institution-wise Outstanding</h3>
+
+      <div style="overflow-x:auto;">
+      <table border="1" cellpadding="8"
+        style="border-collapse:collapse;width:100%;">
+        <tr>
+          <th>Institution</th>
+          <th>Outstanding Fees</th>
+        </tr>
+    `;
+
+    Object.values(totals).forEach(inst => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>₹${inst.outstanding.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table></div>";
+    box.innerHTML = html;
+
+  } catch (error) {
+    box.innerHTML = "Outstanding Error: " +
+      escapeGroupText(error.message);
+  }
+}
+
+loadOutstandingDashboard();
+</script>
+<div id="studentStrengthDashboard"
+style="padding:15px;border:1px solid #ccc;margin:15px 0;border-radius:8px;">
+
+  <h2>Ratan Group Student Strength</h2>
+
+  <button onclick="loadStudentStrengthDashboard()">
+    Refresh Student Strength
+  </button>
+
+  <div id="studentStrengthResult">
+    Loading Students...
+  </div>
+
+</div>
+<script>
+async function loadStudentStrengthDashboard() {
+  const box = document.getElementById("studentStrengthResult");
+  box.innerHTML = "Loading Students...";
+
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,institution_id")
+      .eq("active", true);
+
+    if (studentError) throw studentError;
+
+    const counts = {};
+    (institutions || []).forEach(inst => {
+      counts[inst.id] = {
+        name: inst.name,
+        total: 0
+      };
+    });
+
+    (students || []).forEach(student => {
+      if (counts[student.institution_id]) {
+        counts[student.institution_id].total++;
+      }
+    });
+
+    const grandTotal = (students || []).length;
+
+    let html = `
+      <div style="padding:15px;background:#e3f2fd;border-radius:8px;margin-top:15px;">
+        <b>Total Active Students</b>
+        <h2>${grandTotal}</h2>
+      </div>
+
+      <h3>Institution-wise Student Count</h3>
+
+      <div style="overflow-x:auto;">
+      <table border="1" cellpadding="8"
+        style="border-collapse:collapse;width:100%;">
+        <tr>
+          <th>Institution</th>
+          <th>Active Students</th>
+        </tr>
+    `;
+
+    Object.values(counts).forEach(inst => {
+      html += `
+        <tr>
+          <td>${escapeGroupText(inst.name)}</td>
+          <td>${inst.total}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table></div>";
+    box.innerHTML = html;
+
+  } catch (error) {
+    box.innerHTML = "Student Dashboard Error: " +
+      escapeGroupText(error.message);
+  }
+}
+
+loadStudentStrengthDashboard();
+</script>
+<div style="padding:15px;margin:15px 0;">
+  <h2>Ratan Group Combined Report</h2>
+
+  <button onclick="exportGroupDashboardReport()">
+    Download Complete Group Report
+  </button>
+</div>
+<script>
+async function exportGroupDashboardReport() {
+  try {
+    const { data: institutions, error: instError } = await db
+      .from("institutions")
+      .select("id,name")
+      .order("name");
+
+    if (instError) throw instError;
+
+    const { data: payments, error: payError } = await db
+      .from("payments")
+      .select("institution_id,amount");
+
+    if (payError) throw payError;
+
+    const { data: charges, error: chargeError } = await db
+      .from("student_charges")
+      .select("id,institution_id,amount");
+
+    if (chargeError) throw chargeError;
+
+    const { data: allocations, error: allocationError } = await db
+      .from("payment_allocations")
+      .select("charge_id,amount");
+
+    if (allocationError) throw allocationError;
+
+    const { data: students, error: studentError } = await db
+      .from("students")
+      .select("id,institution_id")
+      .eq("active", true);
+
+    if (studentError) throw studentError;
+
+    const paidByCharge = {};
+    (allocations || []).forEach(a => {
+      paidByCharge[a.charge_id] =
+        (paidByCharge[a.charge_id] || 0) + Number(a.amount || 0);
+    });
+
+    const rows = [
+      ["Institution", "Total Collection", "Outstanding Fees", "Active Students"]
+    ];
+
+    (institutions || []).forEach(inst => {
+      const collection = (payments || [])
+        .filter(p => p.institution_id === inst.id)
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+      const outstanding = (charges || [])
+        .filter(c => c.institution_id === inst.id)
+        .reduce((sum, c) => {
+          return sum + Math.max(
+            0,
+            Number(c.amount || 0) - (paidByCharge[c.id] || 0)
+          );
+        }, 0);
+
+      const studentCount = (students || [])
+        .filter(s => s.institution_id === inst.id).length;
+
+      rows.push([
+        inst.name,
+        collection.toFixed(2),
+        outstanding.toFixed(2),
+        studentCount
+      ]);
+    });
+
+    const csv = "\uFEFF" + rows.map(row =>
+      row.map(value =>
+        '"' + String(value ?? "").replace(/"/g, '""') + '"'
+      ).join(",")
+    ).join("\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Ratan_Group_Complete_Report.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    alert("Complete Group Report downloaded successfully!");
+
+  } catch (error) {
+    alert("Export Error: " + error.message);
+  }
+}
+  async function loadAccountantDashboard(institutionId) {
+  const today = new Date();
+  const startMonth = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    1
+  ).toISOString().slice(0, 10);
+
+  const todayDate = today.toISOString().slice(0, 10);
+
+  const { data: payments, error } = await db
+    .from("payments")
+    .select("amount,payment_date")
+    .eq("institution_id", institutionId);
+
+  if (error) {
+    document.getElementById("accDashboardMessage").textContent =
+      error.message;
+    return;
+  }
+
+  const rows = payments || [];
+
+  const todayRows = rows.filter(
+    p => p.payment_date === todayDate
+  );
+
+  const monthRows = rows.filter(
+    p => p.payment_date >= startMonth &&
+         p.payment_date <= todayDate
+  );
+
+  const todayTotal = todayRows.reduce(
+    (sum, p) => sum + Number(p.amount || 0), 0
+  );
+
+  const monthTotal = monthRows.reduce(
+    (sum, p) => sum + Number(p.amount || 0), 0
+  );
+
+  document.getElementById("accTodayCollection").textContent =
+    "₹" + todayTotal.toLocaleString("en-IN");
+
+  document.getElementById("accMonthCollection").textContent =
+    "₹" + monthTotal.toLocaleString("en-IN");
+
+  document.getElementById("accReceiptCount").textContent =
+    rows.length;
+
+  document.getElementById("accDashboardMessage").textContent =
+    "Collection data loaded successfully.";
+  }
+</script>
+</body>
+</html>
