@@ -2250,28 +2250,42 @@ const openingMap = Object.fromEntries(
         let total = 0, paid = 0, balance = 0;
 
         const rows = charges.map((c, i) => {
-          const student = studentMap[c.student_id] || {};
-          const amount = Number(c.amount || 0);
-          const paidAmount = paidMap[c.id] || 0;
-          const remaining = Math.max(0, amount - paidAmount);
+  const student = studentMap[c.student_id] || {};
+  const opening = openingMap[c.student_id] || {};
 
-          total += amount;
-          paid += paidAmount;
-          balance += remaining;
+  const isOpening = String(c.description || "")
+    .toLowerCase().includes("opening balance");
 
-          return `<tr>
-            <td>${i + 1}</td>
-            <td>${esc(student.admission_no || "")}</td>
-            <td>${esc(student.full_name || "Unknown")}</td>
-            <td>${esc(headMap[c.fee_head_id] || "Fee")}</td>
-            <td>${esc(c.frequency || "")}</td>
-            <td>${esc(c.description || "")}</td>
-            <td>${esc(c.due_date || "")}</td>
-            <td>₹${money(amount)}</td>
-            <td>₹${money(paidAmount)}</td>
-            <td><b>₹${money(remaining)}</b></td>
-          </tr>`;
-        }).join("");
+  let amount = Number(c.amount || 0);
+  let paidAmount = paidMap[c.id] || 0;
+
+  if (isOpening) {
+    const oldReceived = Number(
+      opening.school_fee_opening_received || 0
+    );
+    amount += oldReceived;
+    paidAmount += oldReceived;
+  }
+
+  const remaining = Math.max(0, amount - paidAmount);
+
+  total += amount;
+  paid += paidAmount;
+  balance += remaining;
+
+  return `<tr>
+    <td>${i + 1}</td>
+    <td>${esc(student.admission_no || "")}</td>
+    <td>${esc(student.full_name || "Unknown")}</td>
+    <td>${esc(headMap[c.fee_head_id] || "Fee")}</td>
+    <td>${esc(c.frequency || "")}</td>
+    <td>${esc(c.description || "")}</td>
+    <td>${esc(c.due_date || "")}</td>
+    <td>₹${money(amount)}</td>
+    <td>₹${money(paidAmount)}</td>
+    <td><b>₹${money(remaining)}</b></td>
+  </tr>`;
+}).join("");
 
         $("fdSummary").innerHTML = `
           <div style="padding:12px;background:#f1f5f9;border-radius:8px;margin:10px 0">
