@@ -2253,18 +2253,17 @@ const openingMap = Object.fromEntries(
   const student = studentMap[c.student_id] || {};
   const opening = openingMap[c.student_id] || {};
 
-  const isOpening = String(c.description || "")
-    .toLowerCase().includes("opening balance");
+  const isOpening =
+    c.frequency === "opening_balance";
 
   let amount = Number(c.amount || 0);
-  let paidAmount = paidMap[c.id] || 0;
+  let paidAmount = Number(paidMap[c.id] || 0);
 
   if (isOpening) {
-    const oldReceived = Number(
+    amount = Number(opening.school_fee_total || 0);
+    paidAmount += Number(
       opening.school_fee_opening_received || 0
     );
-    amount += oldReceived;
-    paidAmount += oldReceived;
   }
 
   const remaining = Math.max(0, amount - paidAmount);
