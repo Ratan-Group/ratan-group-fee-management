@@ -2213,10 +2213,11 @@ const { data: openingBalances, error: openingError } = await db
 
 if (openingError) throw openingError;
 
-const openingMap = Object.fromEntries(
-  console.log("Opening Balance Data:", openingResult.data);
+console.log("Opening Balance Data:", openingBalances);
 console.log("Selected Session:", sessionId);
 console.log("Selected Institution:", institutionId);
+
+const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
 );
         const [studentResult, headResult, allocationResult] = await Promise.all([
