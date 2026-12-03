@@ -1738,7 +1738,6 @@ async function deleteStudent(id, name) {
       setTimeout(setupFeeDueList, 500);
       return;
     }
-    alert("SETUP FEE DUE FUNCTION RUNNING");
     if (document.getElementById("feeDueListPanel")) return;
 
     root.insertAdjacentHTML("beforeend", `
@@ -1786,10 +1785,11 @@ async function deleteStudent(id, name) {
     }
 
     $("fdOpen").onclick = async () => {
-      $("fdArea").style.display = "block";
-      await loadInstitutions();
-    };
-alert("OPEN FEE DUE BUTTON CLICKED");
+  alert("OPEN BUTTON CLICKED");
+
+  $("fdArea").style.display = "block";
+  await loadInstitutions();
+};
     $("fdInstitution").onchange = loadSessions;
     $("fdSession").onchange = loadStudents;
     $("fdLoad").onclick = loadDueList;
