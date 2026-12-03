@@ -2253,15 +2253,16 @@ async function loadDueList() {
     }
 
     const openingBalances = openingResult.data || [];
-alert(
-  "Opening Records: " + openingBalances.length +
-  "\nAditya Data: " +
-  JSON.stringify(
-    openingBalances.find(x =>
-      x.student_id === "ccc83c71-1098-495b-b708-b9b54542cfa2"
-    ) || null
-  )
-);
+
+$("fdResults").innerHTML =
+  "<pre>" +
+  JSON.stringify({
+    openingError: openingResult.error,
+    openingRecords: openingBalances
+  }, null, 2) +
+  "</pre>";
+
+return;
     const openingMap = new Map(
   openingBalances.map(x => [x.student_id, x])
 );
