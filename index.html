@@ -1788,7 +1788,7 @@ async function deleteStudent(id, name) {
       $("fdArea").style.display = "block";
       await loadInstitutions();
     };
-
+alert("OPEN FEE DUE BUTTON CLICKED");
     $("fdInstitution").onchange = loadSessions;
     $("fdSession").onchange = loadStudents;
     $("fdLoad").onclick = loadDueList;
