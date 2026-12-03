@@ -2173,101 +2173,6 @@ async function deleteStudent(id, name) {
       $("fdSummary").innerHTML = "";
     }
 
-    async function loadDueList() {
-      const iid = $("fdInstitution").value;
-      const sid = $("fdSession").value;
-      const selectedStudent = $("fdStudent").value;
-
-      if (!iid || !sid) return msg("Institution aur Session select karein.", "red");
-
-      $("fdLoad").disabled = true;
-      msg("Fee Due List load ho rahi hai...");
-
-      try {
-        let q = db.from("student_charges")
-          .select("id,student_id,fee_head_id,description,amount,due_date,frequency,period_start,period_end")
-          .eq("institution_id", iid)
-          .eq("session_id", sid)
-          .order("due_date");
-
-        if (selectedStudent) q = q.eq("student_id", selectedStudent);
-
-        const { data: charges, error: chargeError } = await q;
-        if (chargeError) throw chargeError;
-
-        if (!charges?.length) {
-          $("fdSummary").innerHTML = "";
-          $("fdResults").innerHTML = "Is selection ke liye koi Fee Due record nahi mila.";
-          return msg("No Fee Due records found.", "orange");
-        }
-
-        const studentIds = [...new Set(charges.map(x => x.student_id))];
-        const headIds = [...new Set(charges.map(x => x.fee_head_id))];
-const chargeIds = charges.map(x => x.id);
-
-const { data: openingBalances, error: openingError } = await db
-  .from("student_opening_balances")
-  .select("student_id,school_fee_total,school_fee_opening_received,school_fee_opening_due")
-  .eq("institution_id", iid)
-  .eq("session_id", sid)
-  .in("student_id", studentIds);
-
-if (openingError) throw openingError;
-
-const openingMap = Object.fromEntries(
-  (openingBalances || []).map(x => [x.student_id, x])
-);
-
-const [studentResult, headResult, allocationResult] =
-  await Promise.all([
-    db.from("students")
-      .select("id,admission_no,full_name")
-      .eq("institution_id", iid)
-      .in("id", studentIds),
-
-    db.from("fee_heads")
-      .select("id,name")
-      .eq("institution_id", iid)
-      .in("id", headIds),
-
-    db.from("payment_allocations")
-      .select("charge_id,amount")
-      .eq("institution_id", iid)
-      .in("charge_id", chargeIds)
-  ]);
-
-const studentMap = Object.fromEntries(
-  (studentResult.data || []).map(x => [x.id, x])
-);
-        const headMap = Object.fromEntries(
-          (headResult.data || []).map(x => [x.id, x.name])
-        );
-
-        const paidMap = {};
-        (allocationResult.data || []).forEach(x => {
-          paidMap[x.charge_id] = (paidMap[x.charge_id] || 0) + Number(x.amount || 0);
-        });
-
-        let total = 0, paid = 0, balance = 0;
-        const rows = charges.map((c, i) => {
-  const student = studentMap[c.student_id] || {};
-  const opening = openingMap[c.student_id] || {};
-
-  const isOpening =
-    c.frequency === "opening_balance";
-
-  let amount = Number(c.amount || 0);
-  let paidAmount = Number(paidMap[c.id] || 0);
-
-  if (isOpening) {
-    amount = Number(opening.school_fee_total || 0);
-    paidAmount += Number(
-      opening.school_fee_opening_received || 0
-    );
-  }
-
-  const remaining = Math.max(0, amount - paidAmount);
-
 async function loadDueList() {
   const iid = $("fdInstitution").value;
   const sid = $("fdSession").value;
@@ -2348,10 +2253,9 @@ async function loadDueList() {
 
     const openingBalances = openingResult.data || [];
 
-    const openingMap = Object.fromEntries(
-      openingBalances.map(x => [x.student_id, x])
-    );
-
+    const openingMap = new Map(
+  openingBalances.map(x => [x.student_id, x])
+);
     const studentMap = Object.fromEntries(
       (studentResult.data || []).map(x => [x.id, x])
     );
@@ -2373,7 +2277,7 @@ async function loadDueList() {
 
     const rows = charges.map((c, i) => {
       const student = studentMap[c.student_id] || {};
-      const opening = openingMap[c.student_id] || {};
+      const opening = openingMap.get(c.student_id) || {};
 
       const isOpening = c.frequency === "opening_balance";
 
