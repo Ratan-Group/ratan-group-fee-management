@@ -2205,6 +2205,12 @@ async function deleteStudent(id, name) {
         const headIds = [...new Set(charges.map(x => x.fee_head_id))];
         const chargeIds = charges.map(x => x.id);
 const { data: openingBalances, error: openingError } = await db
+  console.log("DEBUG OPENING:", {
+  iid,
+  sid,
+  studentIds,
+  openingBalances
+});
   .from("student_opening_balances")
   .select("student_id,school_fee_total,school_fee_opening_received,school_fee_opening_due")
   .eq("institution_id", iid)
