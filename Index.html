@@ -2507,7 +2507,9 @@ const openingMap = Object.fromEntries(
       const iid = $("fcInstitution").value;
       const sid = $("fcSession").value;
       const studentId = $("fcStudent").value;
-
+console.log("Selected Institution:", iid);
+console.log("Selected Session:", sid);
+console.log("Selected Student:", studentId);
       if (!studentId) return message("Student select karein.", "red");
 
       message("Outstanding fees load ho rahi hain...");
