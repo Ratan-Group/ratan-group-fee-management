@@ -2531,38 +2531,65 @@ const openingMap = Object.fromEntries(
           return message("No outstanding fees found.", "orange");
         }
 
-        const chargeIds = charges.map(x => x.id);
-        const headIds = [...new Set(charges.map(x => x.fee_head_id))];
+        
+const chargeIds = charges.map(x => x.id);
+const headIds = [...new Set(charges.map(x => x.fee_head_id))];
 
-        const [allocResult, headResult] = await Promise.all([
-          db.from("payment_allocations")
-            .select("charge_id,amount")
-            .eq("institution_id", iid)
-            .in("charge_id", chargeIds),
+const [allocResult, headResult, openingResult] = await Promise.all([
+  db.from("payment_allocations")
+    .select("charge_id,amount")
+    .eq("institution_id", iid)
+    .in("charge_id", chargeIds),
 
-          db.from("fee_heads")
-            .select("id,name")
-            .in("id", headIds)
-        ]);
+  db.from("fee_heads")
+    .select("id,name")
+    .in("id", headIds),
 
-        if (allocResult.error) throw allocResult.error;
-        if (headResult.error) throw headResult.error;
+  db.from("student_opening_balances")
+    .select("school_fee_total,school_fee_opening_received")
+    .eq("institution_id", iid)
+    .eq("session_id", sid)
+    .eq("student_id", studentId)
+    .maybeSingle()
+]);
 
-        const paidMap = {};
-        (allocResult.data || []).forEach(x => {
-          paidMap[x.charge_id] = (paidMap[x.charge_id] || 0) + Number(x.amount || 0);
-        });
+if (allocResult.error) throw allocResult.error;
+if (headResult.error) throw headResult.error;
+if (openingResult.error) throw openingResult.error;
 
-        const headMap = Object.fromEntries(
-          (headResult.data || []).map(x => [x.id, x.name])
-        );
+const opening = openingResult.data || {};
 
-        outstandingCharges = charges.map(c => ({
-          ...c,
-          feeHeadName: headMap[c.fee_head_id] || "Fee",
-          paid: paidMap[c.id] || 0,
-          balance: Math.max(0, Number(c.amount) - (paidMap[c.id] || 0))
-        })).filter(c => c.balance > 0.001);
+const paidMap = {};
+(allocResult.data || []).forEach(x => {
+  paidMap[x.charge_id] =
+    (paidMap[x.charge_id] || 0) + Number(x.amount || 0);
+});
+
+const headMap = Object.fromEntries(
+  (headResult.data || []).map(x => [x.id, x.name])
+);
+
+outstandingCharges = charges.map(c => {
+  const isOpening = c.frequency === "opening_balance";
+
+  const amount = isOpening && opening.school_fee_total != null
+    ? Number(opening.school_fee_total)
+    : Number(c.amount || 0);
+
+  const oldPaid = isOpening
+    ? Number(opening.school_fee_opening_received || 0)
+    : 0;
+
+  const paid = oldPaid + Number(paidMap[c.id] || 0);
+
+  return {
+    ...c,
+    amount,
+    feeHeadName: headMap[c.fee_head_id] || "Fee",
+    paid,
+    balance: Math.max(0, amount - paid)
+  };
+}).filter(c => c.balance > 0.001);
 
         const totalDue = outstandingCharges.reduce((sum, c) => sum + c.balance, 0);
 
