@@ -3265,7 +3265,8 @@ async function loadOutstandingReport() {
     const openingMap = Object.fromEntries(
       (openingResult.data || []).map(o => [o.student_id, o])
     );
-
+console.log("OPENING RESULT:", openingResult.data);
+console.log("STUDENT IDS:", studentIds);
     const classMap = Object.fromEntries(
       (classResult.data || []).map(c => [c.id, c.name])
     );
