@@ -2214,8 +2214,9 @@ const { data: openingBalances, error: openingError } = await db
 if (openingError) throw openingError;
 
 console.log("Opening Balance Data:", openingBalances);
-console.log("Selected Session:", sessionId);
-console.log("Selected Institution:", institutionId);
+console.log("iid:", iid, "sid:", sid);
+console.log("studentIds:", studentIds);
+console.log("openingMap:", openingMap);
 
 const openingMap = Object.fromEntries(
   (openingBalances || []).map(x => [x.student_id, x])
