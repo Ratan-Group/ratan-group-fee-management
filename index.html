@@ -1738,6 +1738,7 @@ async function deleteStudent(id, name) {
       setTimeout(setupFeeDueList, 500);
       return;
     }
+    alert("SETUP FEE DUE FUNCTION RUNNING");
     if (document.getElementById("feeDueListPanel")) return;
 
     root.insertAdjacentHTML("beforeend", `
