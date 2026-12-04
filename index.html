@@ -1735,7 +1735,12 @@ async function deleteStudent(id, name) {
   async function setupFeeDueList() {
     const root = document.getElementById("studentManagement");
     if (!root) {
-      setTimeout(setupFeeDueList, 500);
+      setTimeout(() => {
+  setupFeeDueList().catch(error => {
+    console.error("Fee Due Setup Retry Error:", error);
+    alert("Fee Due Setup Error: " + (error.message || error));
+  });
+}, 500);
       return;
     }
     if (document.getElementById("feeDueListPanel")) return;
