@@ -1790,10 +1790,24 @@ async function deleteStudent(id, name) {
     }
 
     $("fdOpen").onclick = async () => {
-  alert("OPEN BUTTON CLICKED");
+  const btn = $("fdOpen");
 
-  $("fdArea").style.display = "block";
-  await loadInstitutions();
+  try {
+    btn.disabled = true;
+    msg("Institution aur Session load ho rahe hain...");
+
+    $("fdArea").style.display = "block";
+    await loadInstitutions();
+
+  } catch (error) {
+    console.error("Fee Due Open Error:", error);
+    msg(
+      "Open Error: " + (error.message || error),
+      "red"
+    );
+  } finally {
+    btn.disabled = false;
+  }
 };
     $("fdInstitution").onchange = loadSessions;
     $("fdSession").onchange = loadStudents;
