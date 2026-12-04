@@ -2022,11 +2022,24 @@ async function loadDueList() {
   }
 }
 console.log("FEE DUE SCRIPT REACHED");
+  window.addEventListener("error", function(e) {
+  alert(
+    "JavaScript Error: " +
+    e.message +
+    " | Line: " +
+    e.lineno
+  );
+});
+
+try {
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", setupFeeDueList);
   } else {
     setupFeeDueList();
   }
+} catch (e) {
+  alert("FEE DUE ERROR: " + e.message);
+}
 })();
 </script>
 <script>
